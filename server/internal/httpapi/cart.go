@@ -120,12 +120,23 @@ func (m *market) removeItem(r request) (any, error) {
 
 func (m *market) batch(r request) (any, error) {
 	var in struct {
-		Action string `json:"action"`
+		Action  string `json:"action"`
+		Version *int64 `json:"cart_version"`
 	}
 	if r.read(&in) != nil {
 		return nil, invalid
 	}
 	return nil, m.editCart(r, func(tx *sql.Tx) error {
+		// Refuse stale bulk edits after another session changed the selection.
+		if in.Version != nil {
+			var version int64
+			if err := tx.QueryRowContext(r.ctx, "SELECT revision FROM cart_versions WHERE buyer_id=? FOR UPDATE", r.actor.ID).Scan(&version); err != nil {
+				return err
+			}
+			if *in.Version != version {
+				return cartChanged
+			}
+		}
 		switch in.Action {
 		case "clear_selection":
 			_, err := tx.ExecContext(r.ctx, "UPDATE carts SET selected=0 WHERE buyer_id=?", r.actor.ID)
