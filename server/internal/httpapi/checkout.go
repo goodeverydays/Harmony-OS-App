@@ -23,14 +23,15 @@ type quote struct {
 	Price    int64 `json:"price_cents"`
 }
 type checkout struct {
-	Address int64   `json:"address_id"`
-	Items   []quote `json:"items"`
+	CartVersion *int64  `json:"cart_version,omitempty"`
+	Address     int64   `json:"address_id"`
+	Items       []quote `json:"items"`
 }
 
 var keyPattern = regexp.MustCompile("^[A-Za-z0-9._:-]{1,96}$")
 
 func (in *checkout) normalize() error {
-	if in.Address <= 0 || len(in.Items) == 0 || len(in.Items) > 50 {
+	if (in.CartVersion != nil && *in.CartVersion < 0) || in.Address <= 0 || len(in.Items) == 0 || len(in.Items) > 50 {
 		return invalid
 	}
 	slices.SortFunc(in.Items, func(a, b quote) int {
@@ -191,6 +192,13 @@ func createOrder(ctx context.Context, tx *sql.Tx, buyer int64, in checkout, req 
 	if err != nil {
 		return 0, err
 	}
+	version, err := lockCart(ctx, tx, buyer)
+	if err != nil {
+		return 0, err
+	}
+	if in.CartVersion != nil && version != *in.CartVersion {
+		return 0, conflict
+	}
 	var recipient, phone, address string
 	if err = tx.QueryRowContext(ctx, "SELECT recipient,phone,detail FROM addresses WHERE buyer_id=? AND id=? FOR SHARE", buyer, in.Address).Scan(&recipient, &phone, &address); err != nil {
 		return 0, err
@@ -275,6 +283,9 @@ func createOrder(ctx context.Context, tx *sql.Tx, buyer int64, in checkout, req 
 		if _, err = tx.ExecContext(ctx, "DELETE FROM carts WHERE buyer_id=? AND product_id=? AND selected=1", buyer, q.Product); err != nil {
 			return 0, err
 		}
+	}
+	if err = advanceCart(ctx, tx, buyer); err != nil {
+		return 0, err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE order_requests SET order_id=?,state='created' WHERE id=?", id, req)
 	return id, err

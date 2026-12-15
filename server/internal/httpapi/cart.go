@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,7 +26,17 @@ type cartItem struct {
 }
 
 func (m *market) cart(r request) (any, error) {
-	rows, err := m.db.QueryContext(r.ctx, `SELECT p.id,p.seller_id,p.name,c.quantity,c.selected,
+	// The revision and lines must come from the same snapshot.
+	tx, err := m.db.BeginTx(r.ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var version int64
+	if err = tx.QueryRowContext(r.ctx, "SELECT COALESCE((SELECT revision FROM cart_versions WHERE buyer_id=?),0)", r.actor.ID).Scan(&version); err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(r.ctx, `SELECT p.id,p.seller_id,p.name,c.quantity,c.selected,
  p.status='listed' AND s.status='active',p.price_cents,p.stock
  FROM carts c JOIN products p ON c.product_id=p.id JOIN seller_auth.users s ON s.id=p.seller_id
  WHERE c.buyer_id=? ORDER BY p.seller_id,p.id`, r.actor.ID)
@@ -56,7 +68,7 @@ func (m *market) cart(r request) (any, error) {
 		}
 		items = append(items, i)
 	}
-	return gin.H{"items": items, "selected_count": count, "total_cents": total, "can_checkout": ready && count > 0}, rows.Err()
+	return gin.H{"cart_version": version, "items": items, "selected_count": count, "total_cents": total, "can_checkout": ready && count > 0}, rows.Err()
 }
 
 func (m *market) setItem(r request) (any, error) {
@@ -70,7 +82,7 @@ func (m *market) setItem(r request) (any, error) {
 	if in.Quantity != nil && (*in.Quantity < 1 || *in.Quantity > 999) {
 		return nil, invalid
 	}
-	err := m.write(r, func(tx *sql.Tx) error {
+	err := m.editCart(r, func(tx *sql.Tx) error {
 		var stock int
 		if in.Quantity != nil || *in.Selected {
 			if err := tx.QueryRowContext(r.ctx, "SELECT p.stock"+visible+" AND p.id=? FOR SHARE", r.id).Scan(&stock); err != nil {
@@ -100,7 +112,7 @@ func (m *market) setItem(r request) (any, error) {
 }
 
 func (m *market) removeItem(r request) (any, error) {
-	return nil, m.write(r, func(tx *sql.Tx) error {
+	return nil, m.editCart(r, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(r.ctx, "DELETE FROM carts WHERE buyer_id=? AND product_id=?", r.actor.ID, r.id)
 		return err
 	})
@@ -113,7 +125,7 @@ func (m *market) batch(r request) (any, error) {
 	if r.read(&in) != nil {
 		return nil, invalid
 	}
-	return nil, m.write(r, func(tx *sql.Tx) error {
+	return nil, m.editCart(r, func(tx *sql.Tx) error {
 		switch in.Action {
 		case "clear_selection":
 			_, err := tx.ExecContext(r.ctx, "UPDATE carts SET selected=0 WHERE buyer_id=?", r.actor.ID)
@@ -137,5 +149,34 @@ func (m *market) batch(r request) (any, error) {
 		default:
 			return invalid
 		}
+	})
+}
+
+// Lock before touching lines or products, including when no cart existed.
+// All successful edit commands advance the revision, even a write that
+// restores the old values. Failed edits roll back the revision too.
+func lockCart(ctx context.Context, tx *sql.Tx, buyer int64) (int64, error) {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO cart_versions(buyer_id) VALUES(?) ON DUPLICATE KEY UPDATE revision=revision", buyer); err != nil {
+		return 0, err
+	}
+	var v int64
+	err := tx.QueryRowContext(ctx, "SELECT revision FROM cart_versions WHERE buyer_id=? FOR UPDATE", buyer).Scan(&v)
+	return v, err
+}
+
+func advanceCart(ctx context.Context, tx *sql.Tx, buyer int64) error {
+	_, err := tx.ExecContext(ctx, "UPDATE cart_versions SET revision=revision+1 WHERE buyer_id=?", buyer)
+	return err
+}
+
+func (m *market) editCart(r request, edit func(*sql.Tx) error) error {
+	return m.write(r, func(tx *sql.Tx) error {
+		if _, err := lockCart(r.ctx, tx, r.actor.ID); err != nil {
+			return err
+		}
+		if err := edit(tx); err != nil {
+			return err
+		}
+		return advanceCart(r.ctx, tx, r.actor.ID)
 	})
 }

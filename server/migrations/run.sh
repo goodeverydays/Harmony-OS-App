@@ -75,6 +75,7 @@ SQL
 # Order storage
 migrate commerce < /migrations/orders.sql
 root_sql <<'SQL'
+GRANT SELECT,INSERT,UPDATE ON commerce.cart_versions TO 'mall_commerce'@'%';
 GRANT SELECT,INSERT,UPDATE ON commerce.order_requests TO 'mall_commerce'@'%';
 GRANT SELECT,INSERT,UPDATE ON commerce.orders TO 'mall_commerce'@'%';
 GRANT SELECT,INSERT,UPDATE ON commerce.seller_orders TO 'mall_commerce'@'%';

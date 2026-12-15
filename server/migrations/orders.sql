@@ -61,3 +61,10 @@ CREATE TABLE IF NOT EXISTS deliveries (
 CREATE TABLE IF NOT EXISTS admission (
  lane VARCHAR(24) PRIMARY KEY, capacity INT NOT NULL CHECK(capacity BETWEEN 0 AND 1000)
 ) ENGINE=InnoDB;
+
+-- Kept even when a buyer removes the last line. Recreating identical
+-- lines must not revive a stale queued intent.
+CREATE TABLE IF NOT EXISTS cart_versions (
+ buyer_id BIGINT UNSIGNED PRIMARY KEY,
+ revision BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB;
