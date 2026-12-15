@@ -144,4 +144,5 @@ func (m *market) routes(v *gin.RouterGroup, a api) {
 	buyer := v.Group("/buyer", a.require("buyer"))
 	m.cartRoutes(buyer)
 	m.addressRoutes(buyer)
+	m.reviewRoutes(v.Group("/admin", a.require("admin")))
 }
