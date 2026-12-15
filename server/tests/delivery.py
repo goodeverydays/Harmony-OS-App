@@ -63,24 +63,25 @@ def ban_cases():
         cid = children(path)[index]["id"]
         call("POST", f"{path}/seller-orders/{cid}/receive", buyer, expected=expected)
 
-    mixed, sent, finished, pending = new(x,y), new(x), new(x), new(x,paid=False)
+    mixed, sent, finished, pending = new(x,y), new(x), new(x), new(x,y,paid=False)
+    untouched = new(x,y,paid=False)
     ship(sent, a)
     ship(finished, a)
     receive(finished)
-    assert stock(x) == 6
+    assert stock(x) == 5 and stock(y) == 7
     compose("stop","rabbitmq")
     try:
         change(admin,"seller",aid,"ban")
         event = int(sql(f"SELECT MAX(id) FROM seller_auth.outbox WHERE user_id={aid} AND published_at IS NULL"))
-        call("POST", pending+"/pay", buyer, expected=409)
+        assert call("POST", pending+"/pay", buyer, expected=409)["error"] == "recheckout_required"
+        assert call("GET",pending,buyer)["status"] == "cancelled"
+        assert stock(y) == 8
         change(admin,"seller",aid,"unban")
         a = seller_login()
         ship(mixed,a,expected=409)
         receive(sent,expected=409)
         call("POST", pending+"/pay", buyer, expected=409)
         call("POST", pending+"/cancel", buyer, expected=204)
-        ship(mixed,b,1)
-        receive(mixed,1)
         fresh = new(x)
         assert children(mixed)[0]["status"] == "paid"
     finally:
@@ -89,6 +90,18 @@ def ban_cases():
     replay("seller",event)
     assert sql(f"SELECT published_at IS NOT NULL FROM seller_auth.outbox WHERE id={event}") == "1"
     assert call("GET",mixed,buyer)["status"] == "partial_invalid"
+    for path in (pending,untouched):
+        oid = int(path.split("/")[-1])
+        assert [c["status"] for c in children(path)] == ["cancelled","cancelled"]
+        assert sql(f"SELECT COUNT(*) FROM commerce.payments WHERE order_id={oid}") == "0"
+        assert call("POST",path+"/pay",buyer,expected=409)["error"] == "recheckout_required"
+    assert stock(x) == 7 and stock(y) == 9
+    print("PASS ban before payment cancels both stores, including untouched order, no charge or double return")
+    oid = int(mixed.split("/")[-1])
+    assert sql(f"SELECT amount_cents FROM commerce.payments WHERE order_id={oid}") == "2500"
+    assert [c["status"] for c in children(mixed)] == ["invalid","paid"]
+    ship(mixed,b,1)
+    receive(mixed,1)
     assert [c["status"] for c in children(mixed)] == ["invalid","completed"]
     assert children(finished)[0]["status"] == "completed"
     assert children(fresh)[0]["status"] == "paid"

@@ -86,6 +86,8 @@ func endpoint(handler func(request) (any, error)) gin.HandlerFunc {
 			} else {
 				c.JSON(200, data)
 			}
+		case errors.Is(err, recheckout):
+			c.JSON(409, gin.H{"error": "recheckout_required"})
 		case errors.Is(err, queueFull):
 			c.JSON(429, gin.H{"error": "queue_full"})
 		case errors.Is(err, auth.ErrLimited):

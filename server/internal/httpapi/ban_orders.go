@@ -27,15 +27,25 @@ func ApplyDelivery(ctx context.Context, tx *sql.Tx, kind string, source int64) (
 	}
 	var id, child int64
 	err = tx.QueryRowContext(ctx, `SELECT o.id,s.id FROM orders o JOIN seller_orders s ON s.order_id=o.id
- WHERE o.paid_at IS NOT NULL AND s.status IN ('paid','shipped') AND `+scope+" ORDER BY o.id LIMIT 1", account, source).Scan(&id, &child)
+ WHERE ((o.status='pending' AND s.status='pending') OR
+ (o.paid_at IS NOT NULL AND s.status IN ('paid','shipped'))) AND `+scope+" ORDER BY o.id LIMIT 1", account, source).Scan(&id, &child)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if _, err = lockOrder(ctx, tx, id); err != nil {
+	o, err := lockOrder(ctx, tx, id)
+	if err != nil {
 		return false, err
+	}
+	// Never silently reprice a partially affected unpaid order. Another
+	// action may have closed it while this worker waited on the parent.
+	if o.status == "pending" {
+		return true, cancelPending(ctx, tx, o)
+	}
+	if !o.paid {
+		return true, nil
 	}
 	if kind == "buyer" {
 		child = 0

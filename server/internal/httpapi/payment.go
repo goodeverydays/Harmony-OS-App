@@ -35,7 +35,11 @@ func checkEpoch(ctx context.Context, tx *sql.Tx, role string, id, expected int64
 	}
 	return nil
 }
+
+var recheckout = errors.New("recheckout_required")
+
 func (m *market) pay(r request) (any, error) {
+	var closed bool
 	err := m.write(r, func(tx *sql.Tx) error {
 		o, err := lockOrder(r.ctx, tx, r.id)
 		if err != nil {
@@ -47,11 +51,23 @@ func (m *market) pay(r request) (any, error) {
 		if o.paid {
 			return nil
 		}
-		if o.status != "pending" || o.expired {
-			return conflict
+		if o.status != "pending" {
+			return recheckout
+		}
+		// Return the conflict only after committing the cancellation.
+		// Rolling back here would strand all stores' reservations.
+		closeUnpaid := func(cause error) error {
+			if !errors.Is(cause, conflict) {
+				return cause
+			}
+			closed = true
+			return cancelPending(r.ctx, tx, o)
+		}
+		if o.expired {
+			return closeUnpaid(conflict)
 		}
 		if err = checkEpoch(r.ctx, tx, "buyer", o.buyer, o.epoch); err != nil {
-			return err
+			return closeUnpaid(err)
 		}
 		rows, err := tx.QueryContext(r.ctx, "SELECT seller_id,seller_epoch FROM seller_orders WHERE order_id=? ORDER BY seller_id", o.id)
 		if err != nil {
@@ -71,7 +87,7 @@ func (m *market) pay(r request) (any, error) {
 		}
 		for _, pair := range stores {
 			if err = checkEpoch(r.ctx, tx, "seller", pair[0], pair[1]); err != nil {
-				return err
+				return closeUnpaid(err)
 			}
 		}
 		if _, err = tx.ExecContext(r.ctx, "INSERT INTO payments(order_id,amount_cents) VALUES(?,?)", o.id, o.total); err != nil {
@@ -90,6 +106,9 @@ func (m *market) pay(r request) (any, error) {
 		}
 		return nil
 	})
+	if err == nil && closed {
+		return nil, recheckout
+	}
 	return nil, err
 }
 
