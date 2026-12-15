@@ -38,12 +38,12 @@ def message(email, subject):
     raise RuntimeError("mail delivery timeout")
 
 
-def request(path, body=None, token=None):
+def request(path, body=None, token=None, method=None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
     payload = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request("http://127.0.0.1:18080/api/v1/" + path, payload, headers)
+    req = urllib.request.Request("http://127.0.0.1:18080/api/v1/" + path, payload, headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=15) as response:
             return response.status, json.loads(response.read() or b"{}")
