@@ -141,4 +141,6 @@ func (m *market) routes(v *gin.RouterGroup, a api) {
 	seller.PUT("/:id", endpoint(m.saveProduct))
 	seller.POST("/:id/list", endpoint(m.transition("listed")))
 	seller.POST("/:id/unlist", endpoint(m.transition("offline")))
+	buyer := v.Group("/buyer", a.require("buyer"))
+	m.cartRoutes(buyer)
 }
