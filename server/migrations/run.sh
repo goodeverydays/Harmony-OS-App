@@ -37,6 +37,10 @@ SQL
   fi
   migrate "$schema" < /migrations/auth.sql
   root_sql <<SQL
+USE $schema;
+CREATE TRIGGER IF NOT EXISTS revoke_banned_sessions AFTER UPDATE ON users
+FOR EACH ROW UPDATE sessions SET revoked_at=UTC_TIMESTAMP()
+ WHERE NEW.status='banned' AND OLD.status<>'banned' AND user_id=NEW.id AND revoked_at IS NULL;
 GRANT SELECT, INSERT ON $schema.users TO 'mall_$role'@'%';
 GRANT SELECT, INSERT, UPDATE(revoked_at) ON $schema.sessions TO 'mall_$role'@'%';
 SQL
