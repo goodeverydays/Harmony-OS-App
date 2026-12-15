@@ -182,6 +182,32 @@ test('登录至结算、取消、支付、收货与评价的商城流程', async
     assert.equal((await shop.product(1)).stock, stock);
   });
 
+  await t.test('访问详情去重并按最近顺序保留六件，重开数据库后仍可读取', async () => {
+    assert.deepEqual(await shop.recentProducts(), []);
+    for (const id of [1, 2, 3, 4, 5, 6, 7, 4]) {
+      assert.equal((await shop.viewProduct(id)).id, id);
+    }
+    await assert.rejects(shop.viewProduct(999), /下架/);
+    const reopened = new ShopStore();
+    await reopened.init({});
+    await reopened.login('studentA', 'abc123');
+    assert.deepEqual((await reopened.recentProducts()).map(p => p.id), [4, 7, 6, 5, 3, 2]);
+  });
+
+  await t.test('同类推荐排除本品，按价差和编号排序，不计入浏览', async () => {
+    assert.deepEqual((await shop.similarProducts(2)).map(p => p.id), [3, 1]);
+    assert.deepEqual((await shop.similarProducts(4)).map(p => p.id), [5, 6]);
+    const { PRODUCT_CATALOG } = await import(new URL('ProductData.ets', utilityRoot));
+    const saved = PRODUCT_CATALOG[0].price;
+    try {
+      PRODUCT_CATALOG[0].price = 1330;
+      assert.deepEqual((await shop.similarProducts(2)).map(p => p.id), [1, 3]);
+    } finally {
+      PRODUCT_CATALOG[0].price = saved;
+    }
+    assert.equal((await shop.recentProducts())[0].id, 4);
+  });
+
   await t.test('新账号看不到其他账号的订单、购物车与地址', async () => {
     shop.logout();
     await assert.rejects(shop.orders(), /先登录/);
@@ -190,6 +216,11 @@ test('登录至结算、取消、支付、收货与评价的商城流程', async
     assert.deepEqual(await shop.orders(), []);
     assert.deepEqual(await shop.cart(), []);
     assert.deepEqual(await shop.addresses(), []);
+    assert.deepEqual(await shop.recentProducts(), []);
+    await shop.viewProduct(8);
+    assert.deepEqual((await shop.recentProducts()).map(p => p.id), [8]);
+    const firstUser = database.prepare('SELECT id FROM users WHERE username=?').get('studentA');
+    assert.equal(database.prepare('SELECT count(*) AS n FROM recent_views WHERE user_id=?').get(firstUser.id).n, 6);
     await assert.rejects(shop.order(orderId), /订单不存在/);
     await assert.rejects(shop.timeline(orderId), /订单不存在/);
     await assert.rejects(shop.cancelOrder(orderId), /订单不存在/);

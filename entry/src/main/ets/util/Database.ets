@@ -22,6 +22,13 @@ export const SCHEMA: string[] = [
   product_id INTEGER NOT NULL,
   PRIMARY KEY(user_id, product_id)
 )`,
+  // 自增序号确定访问顺序，同一毫秒打开多个详情也能稳定排序。
+  `CREATE TABLE IF NOT EXISTS recent_views (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  product_id INTEGER NOT NULL,
+  UNIQUE(user_id, product_id)
+)`,
   // 购物车。联合主键同样是一人一商品一行，quantity 要大于零，selected 以 0 或 1 表示是否结算。
   // 插入新行时默认选中；数量减为零由 Store.setQuantity 删除整行。
   `CREATE TABLE IF NOT EXISTS cart (

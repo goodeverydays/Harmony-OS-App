@@ -9,6 +9,7 @@
 import { router } from '@kit.ArkUI';
 // shop 是 Store.ets 导出的 ShopStore 共享实例；shop.xxx() 调用的是这个实例的方法。
 import { shop } from '../util/Store';
+import { Product, money } from '../util/Models';
 // PageTask 是 util 中管理任务的类；Feedback 是 CommonUI.ets 导出的 UI 组件。
 import { PageTask } from '../util/PageTask';
 import { Feedback } from './CommonUI';
@@ -23,12 +24,22 @@ export struct UserPanel {
   @State task: PageTask = new PageTask();
   // 只保存界面需要的用户名；赋值给 @State 后，账号文字会同步更新。
   @State username: string = '';
+  @State recent: Product[] = [];
 
   // 子组件首次创建时主动读取一次。@Watch 负责后续变更，两者分别覆盖初始与刷新场景。
   aboutToAppear(): void { this.onRefresh(); }
   // 当前会话存放在内存中，读取用户名是同步操作，不必安排数据库异步任务。
   // ?. 在 currentUser 为空时停止访问；?? 将 null/undefined 结果替换为空字符串。
-  onRefresh(): void { this.username = shop.currentUser?.username ?? ''; }
+  onRefresh(): void {
+    const account = shop.currentUser;
+    this.username = account?.username ?? '';
+    this.recent = [];
+    if (!account) { return; }
+    this.task.refresh(async () => {
+      const recent = await shop.recentProducts();
+      if (account === shop.currentUser) { this.recent = recent; }
+    });
+  }
 
   // 按钮通过 task.run 调用本方法；先结束会话，再清理历史页面并替换当前登录入口。
   // shop.logout 不删除数据库记录；下次登录同一账号仍可读取原有个人数据。
@@ -45,8 +56,7 @@ export struct UserPanel {
     Column({ space: 20 }) {
       Text('个人中心').fontSize(22)
       Text(`当前账号 ${this.username}`).fontSize(18)
-      // 此处不传 retry：没有独立的列表加载请求，用户可通过原按钮再次发起操作。
-      Feedback({ task: this.task })
+      Feedback({ task: this.task, retry: () => this.onRefresh() })
       // 将可操作按钮放在同一容器中，使用 enabled 一次控制任务期间的交互。
       Column({ space: 16 }) {
         // open 统一封装 pushUrl；地址页和收藏页不需要业务 id，使用方法的默认参数即可。
@@ -56,6 +66,21 @@ export struct UserPanel {
         // run 统一处理重复点击、等待状态与异常；此处不需要自行编写 try/catch。
         Button('退出登录').onClick(() => this.task.run(() => this.logout()))
       }.enabled(!this.task.busy)
+      Text('最近浏览').fontSize(18).fontWeight(FontWeight.Medium).width('100%')
+      if (!this.task.busy && !this.task.error && this.recent.length === 0) {
+        Text('还没有浏览记录').fontColor('#707070')
+      }
+      List({ space: 8 }) {
+        ForEach(this.recent, (product: Product) => {
+          ListItem() {
+            Row({ space: 8 }) {
+              Text(product.name).layoutWeight(1)
+              Text(money(product.price)).fontColor('#125EED')
+              Text('›').fontSize(22)
+            }.padding(12).width('100%').backgroundColor('#F3F4F5').borderRadius(10)
+          }.onClick(() => this.task.open('pages/ProductDetailPage', product.id))
+        }, (product: Product) => JSON.stringify(product))
+      }.layoutWeight(1).width('100%').enabled(!this.task.busy)
     }.padding(16).width('100%').height('100%')
   }
 }

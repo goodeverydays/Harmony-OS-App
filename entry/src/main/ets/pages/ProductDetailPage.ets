@@ -25,6 +25,7 @@ struct ProductDetailPage {
   @State product: Product = { id: 0, name: '', category: '', description: '', price: 0, stock: 0 };
   // 当前登录用户是否收藏了本商品；更新后按钮文案会随状态变化。
   @State favorite: boolean = false;
+  @State similar: Product[] = [];
   // 本次计划加入购物车的数量，不代表购物车中已经保存的总数量。
   @State quantity: number = 1;
   // 成功提示与 task.error 分开保存；初始空字符串表示不显示成功提示。
@@ -41,7 +42,8 @@ struct ProductDetailPage {
     // 仍需运行时检查：参数存在、id 是整数且大于 0；throw 的错误由 PageTask 显示。
     if (!params || !Number.isInteger(params.id) || params.id <= 0) { throw new Error('商品参数无效'); }
     // await 保证取得商品后再使用它；目录中不存在的 id 会由 Store 抛出错误。
-    this.product = await shop.product(params.id);
+    this.product = await shop.viewProduct(params.id);
+    this.similar = await shop.similarProducts(params.id);
     // 收藏状态属于用户数据库数据，不能仅根据商品对象判断。
     this.favorite = await shop.isFavorite(params.id);
     // 返回页面后库存可能减少，限制本次选择不超过新库存，且界面数量至少显示 1。
@@ -97,6 +99,18 @@ struct ProductDetailPage {
             // 把同一商品 id 传给评价页；返回本页又会触发 onPageShow 刷新。
             Button('查看商品评价')
               .onClick(() => this.task.open('pages/ReviewsPage', this.product.id))
+            if (this.similar.length > 0) {
+              Divider()
+              Text('同类商品').fontSize(18).fontWeight(FontWeight.Medium).width('100%')
+              ForEach(this.similar, (other: Product) => {
+                Row({ space: 12 }) {
+                  Text(other.name).layoutWeight(1)
+                  Text(money(other.price)).fontColor('#125EED')
+                  Text('›').fontSize(22)
+                }.width('100%').padding(12).backgroundColor('#F3F4F5').borderRadius(10)
+                  .onClick(() => this.task.open('pages/ProductDetailPage', other.id))
+              }, (other: Product) => JSON.stringify(other))
+            }
           // 父容器统一禁止内部交互，避免每个按钮重复判断 task.busy。
           }.width('100%').enabled(!this.task.busy)
         // 滚动内容占据标题和反馈之外的剩余高度。

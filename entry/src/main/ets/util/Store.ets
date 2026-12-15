@@ -348,6 +348,42 @@ export class ShopStore {
     });
   }
 
+  async viewProduct(id: number): Promise<Product> {
+    return this.userTransaction(async (uid: number, tx: Tx) => {
+      const product = byId(await catalogWithStock(tx), id);
+      await tx.execute('INSERT OR REPLACE INTO recent_views(user_id,product_id) VALUES(?,?)', [uid, id]);
+      await tx.execute(`DELETE FROM recent_views WHERE user_id=? AND id NOT IN
+        (SELECT id FROM recent_views WHERE user_id=? ORDER BY id DESC LIMIT 6)`, [uid, uid]);
+      return product;
+    });
+  }
+
+  async recentProducts(): Promise<Product[]> {
+    return this.userWork(async (uid: number) => {
+      const records = await rows(this.db(),
+        'SELECT product_id FROM recent_views WHERE user_id=? ORDER BY id DESC', [uid]);
+      const catalog = await catalogWithStock(this.db());
+      const products: Product[] = [];
+      for (const record of records) {
+        const product = catalog.find((item: Product) => item.id === Number(record['product_id']));
+        if (product) { products.push(product); }
+      }
+      return products;
+    });
+  }
+
+  async similarProducts(id: number): Promise<Product[]> {
+    return this.run(async () => {
+      const catalog = await catalogWithStock(this.db());
+      const current = byId(catalog, id);
+      return catalog.filter((item: Product) => item.id !== id && item.category === current.category)
+        .sort((a: Product, b: Product) => {
+          const difference = Math.abs(a.price - current.price) - Math.abs(b.price - current.price);
+          return difference || a.id - b.id;
+        });
+    });
+  }
+
   // 读取当前账号所有地址，默认地址优先，其余按较大 id 在前。每一行通过 addressFrom 转为页面模型。
   async addresses(): Promise<Address[]> {
     return this.userWork(async (uid: number) => (await rows(this.db(), 'SELECT * FROM addresses WHERE user_id=? ORDER BY is_default DESC,id DESC', [uid])).map(addressFrom));

@@ -13,6 +13,13 @@ CREATE TABLE IF NOT EXISTS favorites (
   PRIMARY KEY(user_id, product_id)
 );
 
+CREATE TABLE IF NOT EXISTS recent_views (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  product_id INTEGER NOT NULL,
+  UNIQUE(user_id, product_id)
+);
+
 CREATE TABLE IF NOT EXISTS cart (
   user_id INTEGER NOT NULL REFERENCES users(id),
   product_id INTEGER NOT NULL,
