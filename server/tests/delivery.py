@@ -1,4 +1,6 @@
 """Fault simulation restricted to synthetic fixtures in the local mall-dev stack."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import secrets
 import time
 from acceptance import address as email, code, compose, login, register, request, sql
@@ -109,6 +111,38 @@ def ban_cases():
     print("PASS buyer ban across stores; paid reservations restored once, shipped stock unchanged")
 
 
+def contention():
+    a, buyer, admin = account("seller"), account("buyer"), account("admin")
+    aid = call("GET","me",a)["id"]
+    pid, addr = product(a), address(buyer)
+    def order():
+        return orders+"/"+str(checkout(buyer,cart(buyer,addr,pid)))
+    shipping, pending = order(), order()
+    call("POST",shipping+"/pay",buyer,expected=204)
+    cid = call("GET",shipping,buyer)["seller_orders"][0]["id"]
+    gate = Barrier(3,timeout=5)
+    def run(args):
+        gate.wait()
+        return request(*args,method="POST")[0]
+    with ThreadPoolExecutor(3) as pool:
+        paid, shipped, banned = pool.map(run, [
+            (pending+"/pay",None,buyer),
+            (f"seller/orders/{cid}/ship",{"tracking":"T"},a),
+            (f"admin/accounts/seller/{aid}/ban",{"reason":"合成验收"},admin)])
+    assert banned == 204 and paid in (204,409) and shipped in (204,401,409), (paid,shipped,banned)
+    change(admin,"seller",aid,"unban")
+    wait_for(lambda: call("GET",shipping,buyer)["status"] == "invalid")
+    if paid == 204:
+        wait_for(lambda: call("GET",pending,buyer)["status"] == "invalid")
+    else:
+        call("POST",pending+"/pay",buyer,expected=409)
+        call("POST",pending+"/cancel",buyer,expected=204)
+    oid = int(pending.split("/")[-1])
+    assert int(sql(f"SELECT COUNT(*) FROM commerce.payments WHERE order_id={oid}")) == int(paid == 204)
+    assert stock(pid) == 10-int(shipped == 204)
+    print("PASS concurrent ban/pay/ship consistent with committed payment and actual shipment",paid,shipped,banned)
+
+
 queue = "buyer/order-requests"
 
 
@@ -187,5 +221,6 @@ def queue_cases():
 
 if __name__ == "__main__":
     assert __debug__
+    contention()
     ban_cases()
     queue_cases()
