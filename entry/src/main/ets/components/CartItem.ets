@@ -53,15 +53,20 @@ export struct CartItem {
       // 数量与删除区域。父 CartPanel 的容器还会在任务执行期间整体禁止交互。
       Row({ space: 12 }) {
         // 正常购物数量最低为 1；减到 0 的删除操作由专门的“删除”按钮表达。
-        Button('−').enabled(this.item.quantity > 1 && !this.item.delisted)
-          // 箭头回调在点击时计算目标数量并上报；不直接执行 item.quantity--。
-          .onClick(() => this.onQuantity(this.item.quantity - 1))
-        // toString 将数字转换成 Text 可直接显示的字符串。
-        Text(this.item.quantity.toString())
-        // 加号受当前可售库存限制；父组件调用 Store 保存时还会再次检查库存。
-        Button('+').enabled(this.item.quantity < this.item.stock && !this.item.delisted)
-          .onClick(() => this.onQuantity(this.item.quantity + 1))
-        // 下架商品仍允许删除；父组件最终调用 shop.setQuantity(productId, 0)。
+        if (!this.item.delisted && this.item.stock > 0 &&
+          (!Number.isInteger(this.item.quantity) || this.item.quantity < 1 || this.item.quantity > this.item.stock)) {
+          Button('改为 1 件').onClick(() => this.onQuantity(1))
+        } else {
+          Button('−').enabled(this.item.quantity > 1 && this.item.stock > 0 && !this.item.delisted)
+            // 箭头回调在点击时计算目标数量并上报；不直接执行 item.quantity--。
+            .onClick(() => this.onQuantity(this.item.quantity - 1))
+          // toString 将数字转换成 Text 可直接显示的字符串。
+          Text(this.item.quantity.toString())
+          // 加号受当前可售库存限制；父组件调用 Store 保存时还会再次检查库存。
+          Button('+').enabled(this.item.quantity < this.item.stock && !this.item.delisted)
+            .onClick(() => this.onQuantity(this.item.quantity + 1))
+        }
+        // 下架商品仍允许删除。
         Button('删除').onClick(() => this.onQuantity(0))
       }
     // 整个条目设置少量留白与底色，帮助辨认边界，不把样式混入业务计算。

@@ -16,7 +16,7 @@ import { CartItem as CartItemData, money } from '../util/Models';
 import { PageTask } from '../util/PageTask';
 import { Feedback } from './CommonUI';
 import { CartItem } from './CartItem';
-import { getSelectedCount, getSelectedTotal } from '../util/CartCalculator';
+import { canCheckout, getSelectedCount, getSelectedTotal } from '../util/CartCalculator';
 
 // 本组件被 HomePage 引用，所以需要 export；没有 @Entry，不是独立路由页面。
 @Component
@@ -53,7 +53,29 @@ export struct CartPanel {
     await this.load();
   }
 
-  // 布局分为标题与反馈、购物车列表、金额汇总和结算入口四部分。
+  allSelected(): boolean {
+    return this.items.length > 0 && this.items.every((item: CartItemData) => item.selected);
+  }
+
+  async toggleAll(): Promise<void> {
+    await shop.selectAllCart(!this.allSelected());
+    await this.load();
+  }
+
+  async deleteSelected(): Promise<void> {
+    const ids = this.items.filter((item: CartItemData) => item.selected)
+      .map((item: CartItemData) => item.productId);
+    if (ids.length === 0) { return; }
+    const choice = await this.getUIContext().getPromptAction().showDialog({
+      title: '删除已选商品',
+      message: '确定从购物车移除选中的 ' + ids.length + ' 种商品？',
+      buttons: [{ text: '保留', color: '#666666' }, { text: '删除', color: '#CC3333' }]
+    });
+    if (choice.index !== 1) { return; }
+    await shop.deleteSelectedCart(ids);
+    await this.load();
+  }
+
   build() {
     Column({ space: 12 }) {
       Text('购物车').fontSize(24)
@@ -63,7 +85,16 @@ export struct CartPanel {
       Column({ space: 12 }) {
         // 等待读取结束后再判断空购物车，避免刚进入时显示空状态。
         if (!this.task.busy && this.items.length === 0) { Text('购物车为空，请到商品页添加商品。') }
-        // List 展示可滚动条目，每个 ListItem 内复用同一个 CartItem 自定义组件。
+        if (this.items.length > 0) {
+          Row() {
+            Button(this.allSelected() ? '取消全选' : '全选')
+              .onClick(() => this.task.run(() => this.toggleAll()))
+            Blank()
+            Button('删除已选').fontColor('#B12727').backgroundColor('#FDECEC')
+              .enabled(this.items.some((item: CartItemData) => item.selected))
+              .onClick(() => this.task.run(() => this.deleteSelected()))
+          }.width('100%')
+        }
         List({ space: 12 }) {
           ForEach(this.items, (item: CartItemData) => {
             ListItem() {
@@ -85,11 +116,10 @@ export struct CartPanel {
         }.width('100%').layoutWeight(1)
         // 两个纯函数都只汇总 selected=true 的条目；金额按整数分累计，money 仅负责显示。
         Text('已选 ' + getSelectedCount(this.items) + ' 件，合计 ' + money(getSelectedTotal(this.items)))
-        // 至少选中一件商品，且选中的商品均未下架，才允许进入确认订单页。
-        // some 表示“是否存在满足条件的元素”；前面的 ! 表示不存在这样的下架条目。
-        // 下架条目可以保留在购物车中，但必须取消勾选或删除，不能参与结算。
-        Button('去结算').width('100%')
-          .enabled(getSelectedCount(this.items) > 0 && !this.items.some((item: CartItemData) => item.selected && item.delisted === true))
+        if (this.items.some((item: CartItemData) => item.selected) && !canCheckout(this.items)) {
+          Text('请调整数量，或取消勾选库存不足、已下架的商品。').fontColor('#B12727').fontSize(14)
+        }
+        Button('去结算').width('100%').enabled(canCheckout(this.items))
           // 此处只跳转，不创建订单；地址选择与正式下单由 CheckoutPage 完成。
           .onClick(() => this.task.open('pages/CheckoutPage'))
       // 执行写入或刷新期间禁用整个操作区域，避免数量、勾选和导航交错执行。

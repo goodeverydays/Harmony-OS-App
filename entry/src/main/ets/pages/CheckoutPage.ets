@@ -14,7 +14,7 @@ import { shop } from '../util/Store';
 import { Address, CartItem, money } from '../util/Models';
 import { PageTask } from '../util/PageTask';
 import { Feedback, PageTitle } from '../components/CommonUI';
-import { getSelectedTotal } from '../util/CartCalculator';
+import { canCheckout, getSelectedTotal } from '../util/CartCalculator';
 
 // 带 @Entry 的页面入口可以接收页面级 onPageShow；@Component 提供声明式界面能力。
 @Entry
@@ -59,7 +59,7 @@ struct CheckoutPage {
     // 创建成功后记住订单 ID，跳转失败重试时直接打开已有订单。
     // await 成功返回编号后才给 createdOrderId 赋值；创建失败则仍为 0，允许修正后重试。
     // Store 在一个事务内校验并写订单、订单明细与成交快照，同时清除已选购物车记录。
-    if (this.createdOrderId === 0) { this.createdOrderId = await shop.createOrder(this.addressId); }
+    if (this.createdOrderId === 0) { this.createdOrderId = await shop.createOrder(this.addressId, this.items); }
     // replaceUrl 用订单详情替换当前确认页，正常返回不会再次回到本次确认界面。
     // 若这里只是导航失败，PageTask 显示错误但保留已创建的 id，下次提交仅重试打开同一订单。
     // 该保护只针对本页面实例中的重试；不是跨进程、跨设备的全局幂等方案。
@@ -118,13 +118,14 @@ struct CheckoutPage {
           }.width('100%')
         }.layoutWeight(1).width('100%')
         // 复用购物车金额函数；items 已被筛为已选项，但函数仍保留 selected 检查。
+        if (this.items.length > 0 && !canCheckout(this.items)) {
+          Text('商品或库存已变化，请返回购物车调整。').fontColor('#B12727')
+        }
         Text('合计 ' + money(getSelectedTotal(this.items))).fontSize(20)
         // 已有订单时按钮改为“查看已创建订单”，即使清单已被下单清空，也可再次尝试跳转。
-        // 首次下单要求：有商品、有地址，且 every 检查所有商品都未下架。
-        // emptyArray.every(...) 也为 true，因此必须同时检查 items.length > 0。
+        // 首次下单要求有效的地址和可结算的勾选商品。
         Button(this.createdOrderId > 0 ? '查看已创建订单' : '提交订单')
-          .enabled(this.createdOrderId > 0 || (this.items.length > 0 && this.addressId > 0 &&
-            this.items.every((item: CartItem) => !item.delisted)))
+          .enabled(this.createdOrderId > 0 || (this.addressId > 0 && canCheckout(this.items)))
           // 箭头回调把完整 submit 交给 run；提交函数内部不再嵌套 run，避免被 busy 守卫跳过。
           .width('100%').onClick(() => this.task.run(() => this.submit()))
       // layoutWeight 让内层占用剩余高度；统一 enabled 控制地址和提交区域的交互。

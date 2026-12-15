@@ -45,3 +45,9 @@ export function getSelectedTotal(items: CartItem[]): number {
   // 返回整数分，保留统一单位；不要在这里先转成元再交给 money。
   return total;
 }
+
+export function canCheckout(items: CartItem[]): boolean {
+  return items.some((item: CartItem) => item.selected) &&
+    items.every((item: CartItem) => !item.selected || (!item.delisted &&
+      Number.isInteger(item.quantity) && item.quantity > 0 && item.quantity <= item.stock));
+}

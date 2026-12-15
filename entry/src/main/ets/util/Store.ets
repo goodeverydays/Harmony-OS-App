@@ -348,6 +348,24 @@ export class ShopStore {
     });
   }
 
+  async selectAllCart(selected: boolean): Promise<void> {
+    return this.userWork(async (uid: number) => {
+      await this.db().executeSql('UPDATE cart SET selected=? WHERE user_id=?', [selected ? 1 : 0, uid]);
+    });
+  }
+
+  async deleteSelectedCart(expectedIds: number[]): Promise<void> {
+    return this.userTransaction(async (uid: number, tx: Tx) => {
+      const selected = await rows(tx, 'SELECT product_id FROM cart WHERE user_id=? AND selected=1', [uid]);
+      if (!selected.length) { throw new ShopError('请先勾选要删除的商品'); }
+      if (selected.length !== expectedIds.length ||
+        selected.some((row: Row) => !expectedIds.includes(Number(row['product_id'])))) {
+        throw new ShopError('购物车勾选已变化，请刷新后重试');
+      }
+      await tx.execute('DELETE FROM cart WHERE user_id=? AND selected=1', [uid]);
+    });
+  }
+
   async viewProduct(id: number): Promise<Product> {
     return this.userTransaction(async (uid: number, tx: Tx) => {
       const product = byId(await catalogWithStock(tx), id);
@@ -436,16 +454,29 @@ export class ShopStore {
 
   // 创建订单时复制收货地址、品名和价格。后续修改原数据不会改写订单历史。
   // 结算页提供 addressId，成功时得到新订单的整数主键用于跳转。以下读写共享同一用户和事务。
-  async createOrder(addressId: number): Promise<number> {
+  async createOrder(addressId: number, preview?: CartItem[]): Promise<number> {
     return this.userTransaction(async (uid: number, tx: Tx) => {
       // 先读取当前用户的收货地址，再从数据库重新取已勾选的商品，不依赖结算预览中可能过期的数量与库存。
       const address = addressFrom(await one(tx, 'SELECT * FROM addresses WHERE user_id=? AND id=?', [uid,addressId], '请选择自己的收货地址'));
       const selected = await cartFor(tx, uid, true);
       if (!selected.length) { throw new ShopError('请先勾选购物车商品'); }
+      if (preview) {
+        for (let index = 0; index < selected.length; index++) {
+          const current = selected[index];
+          const shown = preview[index];
+          if (preview.length !== selected.length || current.productId !== shown.productId ||
+            current.quantity !== shown.quantity || current.price !== shown.price) {
+            throw new ShopError('购物车已变化，请刷新后重新确认');
+          }
+        }
+      }
       // 逐行拒绝下架或库存不足的项目，同时将“数量 × 单价分”累加为整数总额。任一校验失败都会中止整个下单。
       let total = 0;
       for (const item of selected) {
         if (item.delisted) { throw new ShopError(item.name + '，请移除或取消勾选后再下单'); }
+        if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+          throw new ShopError(item.name + '数量无效，请重新设置');
+        }
         if (item.quantity > item.stock) { throw new ShopError(item.name + '库存不足'); }
         total += item.quantity * item.price;
       }

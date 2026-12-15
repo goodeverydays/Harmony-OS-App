@@ -72,7 +72,7 @@ export const cryptoFramework = {
 
 test('登录至结算、取消、支付、收货与评价的商城流程', async (t) => {
   const { ShopStore } = await import(new URL('Store.ets', utilityRoot));
-  const { getSelectedCount, getSelectedTotal } = await import(new URL('CartCalculator.ets', utilityRoot));
+  const { canCheckout, getSelectedCount, getSelectedTotal } = await import(new URL('CartCalculator.ets', utilityRoot));
   const { handleSort } = await import(new URL('ReviewSorter.ets', utilityRoot));
   const shop = new ShopStore();
   let addressId;
@@ -208,6 +208,55 @@ test('登录至结算、取消、支付、收货与评价的商城流程', async
     assert.equal((await shop.recentProducts())[0].id, 4);
   });
 
+  await t.test('全选、取消、确认变化和批量删除只影响勾选项', async () => {
+    await shop.addCart(1, 2);
+    await shop.addCart(3);
+    await shop.selectAllCart(true);
+    assert.equal(getSelectedCount(await shop.cart()), 4);
+    assert.equal(getSelectedTotal(await shop.cart()), 5020);
+    await shop.selectAllCart(false);
+    assert.equal(getSelectedTotal(await shop.cart()), 0);
+    assert.equal(canCheckout(await shop.cart()), false);
+    await assert.rejects(shop.deleteSelectedCart([]), /请先勾选/);
+    await assert.rejects(shop.createOrder(addressId), /请先勾选/);
+    await shop.selectCart(1, true);
+    await shop.selectCart(3, true);
+    await assert.rejects(shop.deleteSelectedCart([1, 2]), /勾选已变化/);
+    assert.equal((await shop.cart()).length, 3);
+    await shop.deleteSelectedCart([1, 3]);
+    assert.deepEqual((await shop.cart()).map(item => [item.productId, item.selected]), [[2, false]]);
+  });
+
+  await t.test('无效数量、下架和库存不足禁止结算，变化的预览须重新确认', async () => {
+    const count = (await shop.orders()).length;
+    await shop.addCart(1);
+    const before = (await shop.cart()).filter(item => item.selected);
+    await shop.setQuantity(1, 2);
+    await assert.rejects(shop.createOrder(addressId, before), /已变化/);
+    await assert.rejects(shop.setQuantity(1, -1), /数量无效/);
+    await assert.rejects(shop.addCart(1, 1.5), /数量无效/);
+    const uid = shop.currentUser.id;
+    const update = database.prepare('UPDATE cart SET quantity=? WHERE user_id=? AND product_id=1');
+    update.run(1.5, uid);
+    assert.equal(canCheckout(await shop.cart()), false);
+    await assert.rejects(shop.createOrder(addressId), /数量无效/);
+    update.run(41, uid);
+    assert.equal(canCheckout(await shop.cart()), false);
+    await assert.rejects(shop.createOrder(addressId), /库存不足/);
+    await shop.setQuantity(1, 1);
+    database.prepare('INSERT INTO cart(user_id,product_id,quantity) VALUES(?,999,1)').run(uid);
+    assert.equal(canCheckout(await shop.cart()), false);
+    await assert.rejects(shop.createOrder(addressId), /已下架/);
+    assert.equal((await shop.orders()).length, count);
+    await shop.selectCart(999, false);
+    assert.equal(canCheckout(await shop.cart()), true);
+    const preview = (await shop.cart()).filter(item => item.selected);
+    const id = await shop.createOrder(addressId, preview);
+    assert.equal((await shop.order(id)).total, 1690);
+    assert.deepEqual((await shop.cart()).map(item => item.productId), [2, 999]);
+    await shop.selectCart(2, true);
+  });
+
   await t.test('新账号看不到其他账号的订单、购物车与地址', async () => {
     shop.logout();
     await assert.rejects(shop.orders(), /先登录/);
@@ -220,6 +269,15 @@ test('登录至结算、取消、支付、收货与评价的商城流程', async
     await shop.viewProduct(8);
     assert.deepEqual((await shop.recentProducts()).map(p => p.id), [8]);
     const firstUser = database.prepare('SELECT id FROM users WHERE username=?').get('studentA');
+    await shop.addCart(2);
+    await shop.addCart(3);
+    await shop.selectAllCart(false);
+    assert.equal(database.prepare('SELECT selected FROM cart WHERE user_id=? AND product_id=2').get(firstUser.id).selected, 1);
+    await shop.selectAllCart(true);
+    await shop.deleteSelectedCart([2, 3]);
+    assert.deepEqual(await shop.cart(), []);
+    const otherRows = database.prepare('SELECT product_id,selected FROM cart WHERE user_id=? ORDER BY product_id').all(firstUser.id);
+    assert.deepEqual(otherRows.map(row => [row.product_id, row.selected]), [[2, 1], [999, 0]]);
     assert.equal(database.prepare('SELECT count(*) AS n FROM recent_views WHERE user_id=?').get(firstUser.id).n, 6);
     await assert.rejects(shop.order(orderId), /订单不存在/);
     await assert.rejects(shop.timeline(orderId), /订单不存在/);
