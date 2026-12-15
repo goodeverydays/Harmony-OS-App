@@ -63,3 +63,20 @@
 ## C 阶段接续
 
 两个身份库分别拥有 outbox。封禁发生时，同一 MySQL 实例上的事务更新账号状态、撤销会话、写入 account.banned 事件和管理审计。事件标识取身份库名和 outbox.id 的组合。消费者需要按身份、事件和子单去重，处理封禁时刻的受影响交易，保留已完成历史。解封不会清空未处理事件。C 阶段 Worker 在路由确认后设置 published_at，消费进度由 commerce.deliveries 保存。
+
+## 在线版收藏、浏览与已购评价
+
+除最后一行的管理员审计外，下表均要求买家令牌。身份从有效会话取得。购物车批量操作也可提交当前 cart_version。在线版总是传入该版本，若选择已变化，服务端返回 409 和 cart_changed，保留全部商品。
+
+| 路径 | 契约 |
+| --- | --- |
+| GET /buyer/favorites | 本账号在售收藏，每页 50 件，可传 before 商品编号 |
+| PUT 或 DELETE /buyer/favorites/{商品编号} | 添加或取消收藏，成功返回 204 |
+| POST /buyer/recent/{商品编号} | 查看在售商品时记入个人浏览，去重并保留最近六件 |
+| GET /buyer/recent | 返回本账号仍在售的浏览记录，最近优先 |
+| GET /buyer/products/{商品编号}/similar | 同分类排除本品，按价格差绝对值、商品编号升序取六件 |
+| GET /buyer/products/{商品编号}/reviews | 返回 favorite、eligible_id 和 reviews。eligible_id 为一个可评价子单编号，没有则为 0。最多返回 50 条，默认最新优先，可传 sort=rating 按高分优先 |
+| POST /buyer/products/{商品编号}/reviews | 传 seller_order_id、rating（1 至 5）和 comment（1 至 500 字，不含联系方式）。校验买家、商品、已支付且已收货子单。按子单与商品唯一，重复提交 409，其他账号或不具备资格返回 404 |
+| GET /admin/audit?target=order&id={主单编号} | 仅管理员可按订单编号复核操作记录，与账号及商品审计使用同一权限边界 |
+
+评价公开字段仅含星级、正文及时间。收藏、浏览及交易资格由服务端保存，退出登录后下一个用户不继承前一账号的客户端状态。
