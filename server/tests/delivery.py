@@ -177,6 +177,9 @@ def queue_cases():
         compose("restart","--no-deps","api")
         time.sleep(1)
         assert receipt(rid)["state"] == "queued"
+        # Simulate a confirmed publish whose delivery failed to arrive
+        # before the visibility timeout. No actual broker data is removed.
+        sql(f"UPDATE commerce.deliveries SET state='published',next_at=NOW()-INTERVAL 1 SECOND WHERE kind='checkout' AND source_id={rid}")
     finally:
         sql(f"UPDATE commerce.admission SET capacity={original} WHERE lane='checkout'")
         compose("restart","--no-deps","worker")
