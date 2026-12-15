@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"github.com/goodeverydays/Harmony-OS-App/server/internal/delivery"
 	"log"
 	"net/http"
+	"net/url"
+	"os"
 	"time"
 
 	"github.com/goodeverydays/Harmony-OS-App/server/internal/auth"
@@ -15,6 +18,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "worker" {
+		db := platform.Open("commerce", "commerce", "COMMERCE_PASSWORD")
+		broker := url.URL{Scheme: "amqp", Host: platform.Required("RABBIT_ADDR"), User: url.UserPassword("mall", platform.Required("RABBIT_PASSWORD"))}
+		delivery.Run(db, broker.String())
+		return
+	}
 	codeKey := platform.Secret("CODE_KEY")
 	jwtKey := platform.Secret("JWT_KEY")
 	if bytes.Equal(codeKey, jwtKey) {

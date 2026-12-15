@@ -85,6 +85,17 @@ services:
       COMMERCE_PASSWORD: ${COMMERCE_PASSWORD:?required}
       JWT_KEY: ${JWT_KEY:?required}
       CODE_KEY: ${CODE_KEY:?required}
+  worker:
+    <<: *server
+    command: ["worker"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      rabbitmq: {condition: service_healthy}
+    environment:
+      MYSQL_ADDR: mysql:3306
+      COMMERCE_PASSWORD: ${COMMERCE_PASSWORD:?required}
+      RABBIT_ADDR: rabbitmq:5672
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD:?required}
   invite:
     <<: *server
     profiles: [maintenance]
