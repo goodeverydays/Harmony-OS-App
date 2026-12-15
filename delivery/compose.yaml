@@ -1,0 +1,48 @@
+# Apply after ../compose.yaml with delivery/mall. Paths use the repository root.
+x-runtime: &runtime
+  image: ${COMPOSE_PROJECT_NAME}-runtime:local
+  build: !override
+    context: ${MALL_HOME:?required}/bin
+    dockerfile: ${MALL_ROOT:?required}/delivery/Dockerfile
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+x-probe: &probe
+  test: ["CMD", "/api", "probe"]
+  interval: 5s
+  timeout: 4s
+  retries: 12
+services:
+  mailpit:
+    ports: !reset []
+    networks: !override [private]
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  api:
+    <<: *runtime
+    ports: !reset []
+    networks: !override [private]
+    healthcheck: *probe
+  worker:
+    <<: *runtime
+    healthcheck: *probe
+  invite:
+    <<: *runtime
+  gateway:
+    <<: *runtime
+    entrypoint: ["/gateway"]
+    networks: [local, private]
+    ports: ["127.0.0.1:${TLS_PORT:?required}:8443"]
+    volumes:
+      - ${MALL_HOME}/tls:/tls:ro
+    depends_on:
+      api: {condition: service_healthy}
+      worker: {condition: service_healthy}
+      mailpit: {condition: service_healthy}
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "/gateway", "probe"]
+      timeout: 5s

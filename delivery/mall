@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Separate instances, credentials and volumes. No fallback to the dev project.
+set -euo pipefail
+umask 077
+export MALL_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$MALL_ROOT"
+instance=${1:-}
+action=${2:-}
+[[ "$instance" =~ ^[a-z][a-z0-9-]{0,24}$ && -n "$action" ]] || {
+  echo 'usage: delivery/mall INSTANCE init|build|up|status|restart|stop|invite|smoke|backup|restore' >&2
+  exit 2
+}
+shift 2
+export COMPOSE_PROJECT_NAME="mall-e-$instance"
+export MALL_HOME="$MALL_ROOT/.secrets/$COMPOSE_PROJECT_NAME"
+unset MYSQL_ROOT_PASSWORD MIGRATION_PASSWORD ISSUER_PASSWORD BUYER_PASSWORD SELLER_PASSWORD ADMIN_PASSWORD COMMERCE_PASSWORD JWT_KEY CODE_KEY RABBIT_PASSWORD TLS_PORT RABBIT_IMAGE COMPOSE_FILE COMPOSE_PROFILES
+if [[ "$action" == init ]]; then
+  port=${1:-18443}
+  [[ $port =~ ^[1-9][0-9]{3,4}$ && $port -ge 1024 && $port -le 65535 ]] || exit 2
+  mkdir -p .secrets
+  mkdir "$MALL_HOME"
+  mkdir "$MALL_HOME"/{bin,tls,backups}
+  (cd "$MALL_HOME"; sh "$MALL_ROOT/init-env.sh")
+  printf 'TLS_PORT=%s\n' "$port" >> "$MALL_HOME/.env"
+  openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 30 -subj /CN=localhost \
+    -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
+    -keyout "$MALL_HOME/tls/key.pem" -out "$MALL_HOME/tls/cert.pem" 2>/dev/null
+  # The private parent is mode 0700. Only the non-root gateway gets this directory.
+  chmod 0755 "$MALL_HOME/tls"
+  chmod 0444 "$MALL_HOME/tls/"*.pem
+  echo "Initialized $COMPOSE_PROJECT_NAME for loopback TLS on port $port"
+  exit
+fi
+[[ -s "$MALL_HOME/.env" ]] || { echo 'Initialize this instance first' >&2; exit 2; }
+export TLS_PORT="$(awk -F= '$1=="TLS_PORT"{print $2}' "$MALL_HOME/.env")"
+args=(--project-name "$COMPOSE_PROJECT_NAME" --env-file "$MALL_HOME/.env" -f compose.yaml -f delivery/compose.yaml)
+if [[ -n ${MALL_TEST_OVERRIDE:-} ]]; then args+=(-f "$MALL_TEST_OVERRIDE"); fi
+dc(){ docker compose "${args[@]}" "$@"; }
+dc config -q
+database(){
+  dc up -d --wait --wait-timeout 180 mysql
+  dc run --rm -T --no-deps migrate
+}
+start(){
+  dc up -d --wait --wait-timeout 180 redis rabbitmq mailpit
+  dc up -d --no-deps --wait --wait-timeout 120 api worker
+  dc up -d --no-deps --wait --wait-timeout 120 gateway
+  curl --noproxy '*' -fsS --cacert "$MALL_HOME/tls/cert.pem" "https://127.0.0.1:$TLS_PORT/readyz"
+  echo "Ready https://127.0.0.1:$TLS_PORT"
+}
+case "$action" in
+  build)
+    (cd server; CGO_ENABLED=0 GOOS=linux go build -buildvcs=false -trimpath -tags nomsgpack -ldflags='-s -w' -o "$MALL_HOME/bin/" ./cmd/...)
+    chmod 0555 "$MALL_HOME/bin/"*
+    dc build api
+    ;;
+  up) database; start ;;
+  status) dc ps -a ;;
+  restart)
+    dc restart --no-deps worker api gateway
+    start
+    ;;
+  stop) dc stop ;;
+  invite) dc run --rm -T --no-deps invite -email "${1:?synthetic email required}" ;;
+  *) echo "Unknown action" >&2; exit 2 ;;
+esac
