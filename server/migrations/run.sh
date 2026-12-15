@@ -71,3 +71,17 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON commerce.addresses TO 'mall_commerce'@'%';
 GRANT SELECT(id,seller_id,status,price_cents,stock,revision),UPDATE(status,revision) ON commerce.products TO 'mall_admin'@'%';
 GRANT SELECT,INSERT ON commerce.admin_audit TO 'mall_admin'@'%';
 SQL
+
+# Order storage
+migrate commerce < /migrations/orders.sql
+root_sql <<'SQL'
+GRANT SELECT,INSERT,UPDATE ON commerce.order_requests TO 'mall_commerce'@'%';
+GRANT SELECT,INSERT,UPDATE ON commerce.orders TO 'mall_commerce'@'%';
+GRANT SELECT,INSERT,UPDATE ON commerce.seller_orders TO 'mall_commerce'@'%';
+GRANT SELECT,INSERT ON commerce.order_items TO 'mall_commerce'@'%';
+GRANT SELECT,INSERT ON commerce.payments TO 'mall_commerce'@'%';
+GRANT SELECT(id,user_id,event_type) ON buyer_auth.outbox TO 'mall_commerce'@'%';
+GRANT SELECT(id,user_id,event_type) ON seller_auth.outbox TO 'mall_commerce'@'%';
+GRANT SELECT(id,buyer_id,total_cents,status,created_at) ON commerce.orders TO 'mall_admin'@'%';
+GRANT SELECT(id,order_id,seller_id,total_cents,status) ON commerce.seller_orders TO 'mall_admin'@'%';
+SQL
