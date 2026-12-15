@@ -1,6 +1,8 @@
-# 商城服务端 · D 阶段
+# 商城服务端 · 开发模式
 
 Go 1.26、Gin、MySQL 8.4、Redis 7.4、RabbitMQ 4.4.2 和 Mailpit。开发栈仅在本机开放 API 与测试收件箱。在线客户端通过 HTTPS 接入服务端，详见[客户端说明](../app/README.md)。
+
+[独立 HTTPS 交付模式](../delivery/README.md)使用单独项目名、环境及数据卷。以下命令只用于开发模式。
 
 ## 本地启动
 

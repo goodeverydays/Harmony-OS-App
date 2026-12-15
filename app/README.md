@@ -31,3 +31,7 @@ node --test app/tests/store.test.mjs
 第一组用临时回环 HTTPS 代理和受测试进程信任的临时证书访问真实 Compose API。通过 Node 适配 Network Kit，读取本工程的请求代码和页面处理函数，使用 Mailpit 收取合成验证码及邀请码。测试删除声明式布局和装饰器后执行处理函数，未运行 ArkUI 渲染、鸿蒙网络栈、HAP 或设备。第二组仅验证保留的旧 SQLite 示例，与在线验收分开统计。
 
 [商品与买家接口](../docs/commerce.md) · [订单与消息恢复](../docs/orders.md) · [阶段记录](../docs/plan.md)
+
+## 原生构建与设备记录
+
+[API 20 构建命令及剩余检查单](../docs/native.md) · [单机 TLS 入口与数据恢复](../delivery/README.md)
