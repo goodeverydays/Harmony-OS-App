@@ -18,7 +18,7 @@ import { common } from '@kit.AbilityKit';
 // 系统提供的密码学接口用于生成随机盐和派生密码校验值。
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 // 命名导入让编译器检查页面与数据层之间的字段、类型及方法返回值。
-import { User, Product, CartItem, Address, Order, OrderItem, Review } from './Models';
+import { User, Product, CartItem, Address, Order, OrderEvent, OrderItem, Review } from './Models';
 import { PRODUCT_CATALOG } from './ProductData';
 import { prepareDatabase } from './Database';
 // 重新导出建表常量，使调用方也可以从本模块查看当前表结构。建表语句的定义只有一份。
@@ -445,6 +445,22 @@ export class ShopStore {
     return this.userWork(async (uid: number) => orderFrom(await one(this.db(), 'SELECT * FROM orders WHERE id=? AND user_id=?', [id,uid], '订单不存在')));
   }
 
+  async timeline(id: number): Promise<OrderEvent[]> {
+    return this.userWork(async (uid: number) => {
+      const order = await one(this.db(), 'SELECT created_at,status FROM orders WHERE id=? AND user_id=?',
+        [id, uid], '订单不存在');
+      const events: OrderEvent[] = [{ label: '提交订单', occurredAt: Number(order['created_at']) }];
+      const changes = await rows(this.db(),
+        'SELECT status,occurred_at FROM order_events WHERE order_id=? ORDER BY id', [id]);
+      for (const change of changes) {
+        const status = String(change['status']);
+        const label = status === '待收货' ? '模拟付款，等待收货' : status === '已完成' ? '确认收货' : '取消订单';
+        events.push({ label, occurredAt: Number(change['occurred_at']) });
+      }
+      return events;
+    });
+  }
+
   // 读取指定自有订单的明细列表。参数 id 是订单编号，不是商品编号或明细编号。
   async orderItems(id: number): Promise<OrderItem[]> {
     return this.userWork(async (uid: number) => {
@@ -464,6 +480,8 @@ export class ShopStore {
       // 改为已取消后，库存汇总会自动排除该订单。
       // UPDATE 的条件再次包含订单 id、账号及原状态，将状态变化限制在被检查的订单上。
       await tx.execute('UPDATE orders SET status=? WHERE id=? AND user_id=? AND status=?', [to,id,uid,from]);
+      await tx.execute('INSERT INTO order_events(order_id,status,occurred_at) VALUES(?,?,?)',
+        [id, to, Date.now()]);
     });
   }
 

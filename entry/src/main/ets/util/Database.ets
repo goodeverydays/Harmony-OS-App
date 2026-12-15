@@ -47,6 +47,13 @@ export const SCHEMA: string[] = [
   status TEXT NOT NULL CHECK(status IN ('待付款','待收货','已完成','已取消')),
   recipient TEXT NOT NULL, phone TEXT NOT NULL, address TEXT NOT NULL, created_at INTEGER NOT NULL
 )`,
+  // 保留实际发生的状态变更，旧订单的下单时间仍从 orders 读取。
+  `CREATE TABLE IF NOT EXISTS order_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id),
+  status TEXT NOT NULL CHECK(status IN ('待收货','已完成','已取消')),
+  occurred_at INTEGER NOT NULL,
+  UNIQUE(order_id, status)
+)`,
   // 按 (user_id, id) 建索引，适合个人订单列表先按账号筛选、再按最近订单读取。
   `CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id,id)`,
   // 订单明细保存当时的商品编号、名称、价格和数量。order_id 指向订单头，联合唯一约束避免同一订单重复该商品。
@@ -86,7 +93,7 @@ export async function prepareDatabase(tx: relationalStore.Transaction): Promise<
       await tx.execute('ALTER TABLE ' + table + ' RENAME TO ' + table + '_old');
     }
   }
-  // 新库在循环中建立七张表及索引。已升级的库遇到 IF NOT EXISTS 后略过，然后直接返回。
+  // 新库在循环中建立业务表及索引。已升级的库遇到 IF NOT EXISTS 后略过，然后直接返回。
   // 只有带旧 products 的库继续复制数据，这使反复初始化不会重复导入旧行。
   for (const sql of SCHEMA) { await tx.execute(sql); }
   if (!legacy) { return; }

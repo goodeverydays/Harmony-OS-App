@@ -151,6 +151,37 @@ test('登录至结算、取消、支付、收货与评价的商城流程', async
     assert.deepEqual(handleSort(1, reviews).map(r => r.rating), [5, 3]);
   });
 
+  await t.test('旧库重新打开保留订单快照，缺失的历史状态时间不补写', async () => {
+    const completed = (await shop.orders()).find(order => order.status === '已完成');
+    const history = await shop.timeline(completed.id);
+    assert.deepEqual(history.map(event => event.label), ['提交订单', '模拟付款，等待收货', '确认收货']);
+    assert.equal(history[0].occurredAt, completed.createdAt);
+    assert.ok(history.every(event => event.occurredAt > 0 && event.occurredAt <= Date.now()));
+    database.exec('DROP TABLE order_events');
+    await new ShopStore().init({});
+    assert.deepEqual(await shop.timeline(completed.id), [history[0]]);
+    assert.equal((await shop.order(completed.id)).status, '已完成');
+    const [address] = await shop.addresses();
+    await shop.saveAddress({ ...address, detail: '新地址' });
+    assert.equal((await shop.order(completed.id)).address, '教学地址 101 室');
+  });
+
+  await t.test('取消与付款互斥，事件写入失败回滚，库存只恢复一次', async () => {
+    const stock = (await shop.product(1)).stock;
+    await shop.addCart(1, 2);
+    const id = await shop.createOrder(addressId);
+    database.exec("CREATE TRIGGER fail_log BEFORE INSERT ON order_events BEGIN SELECT RAISE(ABORT,'fail'); END");
+    await assert.rejects(shop.cancelOrder(id));
+    database.exec('DROP TRIGGER fail_log');
+    assert.equal((await shop.order(id)).status, '待付款');
+    assert.equal((await shop.product(1)).stock, stock - 2);
+    const results = await Promise.allSettled([shop.cancelOrder(id), shop.payOrder(id)]);
+    assert.deepEqual(results.map(result => result.status), ['fulfilled', 'rejected']);
+    await assert.rejects(shop.cancelOrder(id), /状态已变化/);
+    assert.deepEqual((await shop.timeline(id)).map(event => event.label), ['提交订单', '取消订单']);
+    assert.equal((await shop.product(1)).stock, stock);
+  });
+
   await t.test('新账号看不到其他账号的订单、购物车与地址', async () => {
     shop.logout();
     await assert.rejects(shop.orders(), /先登录/);
@@ -160,6 +191,8 @@ test('登录至结算、取消、支付、收货与评价的商城流程', async
     assert.deepEqual(await shop.cart(), []);
     assert.deepEqual(await shop.addresses(), []);
     await assert.rejects(shop.order(orderId), /订单不存在/);
+    await assert.rejects(shop.timeline(orderId), /订单不存在/);
+    await assert.rejects(shop.cancelOrder(orderId), /订单不存在/);
     await assert.rejects(shop.createOrder(addressId), /自己的收货地址/);
     assert.deepEqual(database.prepare('PRAGMA foreign_key_check').all(), []);
   });

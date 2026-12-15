@@ -9,7 +9,7 @@
  */
 // router 读取上一个页面传来的参数；公共 PageTitle 内部负责返回。
 import { router } from '@kit.ArkUI';
-import { IdParams, Order, OrderItem, money } from '../util/Models';
+import { IdParams, Order, OrderEvent, OrderItem, money } from '../util/Models';
 // shop 是 Store.ets 导出的 ShopStore 共享实例；shop.xxx() 调用的是这个实例的方法。
 import { shop } from '../util/Store';
 // PageTask 是 util 中管理任务的类；Feedback、PageTitle 是 CommonUI.ets 导出的 UI 组件。
@@ -32,6 +32,7 @@ struct OrderDetailPage {
   };
   // 订单明细数组：每项包含下单商品名称、单价、数量及是否已评价等数据。
   @State items: OrderItem[] = [];
+  @State events: OrderEvent[] = [];
 
   // 首次进入和再次显示时都读取。refresh 会在忙碌期间记录请求，任务结束后补做。
   // 箭头函数使 this.load 保持当前页面上下文，避免普通函数回调中的 this 指向变化。
@@ -51,6 +52,7 @@ struct OrderDetailPage {
     this.orderData = await shop.order(params.id);
     // 两个 await 按顺序执行；读取完成后 @State 数组赋值驱动明细更新。
     this.items = await shop.orderItems(params.id);
+    this.events = await shop.timeline(params.id);
   }
 
   // 参数 action 由本页三个操作按钮传入：取消、付款、收货。
@@ -97,7 +99,23 @@ struct OrderDetailPage {
             // 订单头区域展示持久化的订单编号、状态和创建时间。
             Text(`订单号 ${this.orderData.orderNo}`)
             Text(`订单状态 ${this.orderData.status}`).fontSize(18)
-            Text(`下单时间 ${new Date(this.orderData.createdAt).toLocaleString()}`)
+            Divider()
+            Text('订单进度').fontSize(18).fontWeight(FontWeight.Medium)
+            ForEach(this.events, (event: OrderEvent) => {
+              Row({ space: 8 }) {
+                Text('●').fontColor('#125EED').fontSize(12)
+                Column({ space: 4 }) {
+                  Text(event.label).fontSize(16)
+                  Text(new Date(event.occurredAt).toLocaleString()).fontSize(13).fontColor('#707070')
+                }.alignItems(HorizontalAlign.Start)
+              }
+            }, (event: OrderEvent) => event.label)
+            if (this.orderData.status !== '待付款' &&
+              this.events.length < (this.orderData.status === '已完成' ? 3 : 2)) {
+              Text('历史订单的部分状态时间未记录').fontSize(14)
+            }
+            Divider()
+            Text('下单时的收货信息').fontSize(18).fontWeight(FontWeight.Medium)
             // 收货信息直接来自订单快照，不再查询地址簿，因此修改/删除地址不会影响此处。
             Text(`${this.orderData.recipient}  ${this.orderData.phone}`)
             Text(this.orderData.address)

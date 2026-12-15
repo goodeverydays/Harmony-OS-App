@@ -62,6 +62,11 @@ export interface Address {
   isDefault: boolean;
 }
 /** 订单主信息。Store.order 和 orders 将数据库列转为下列字段，订单详情与列表使用同一结构。 */
+export interface OrderEvent {
+  label: string;
+  occurredAt: number;
+}
+
 export interface Order {
   // 内部订单主键，详情跳转和状态变更用它定位。
   id: number;

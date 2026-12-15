@@ -36,6 +36,13 @@ CREATE TABLE IF NOT EXISTS orders (
   recipient TEXT NOT NULL, phone TEXT NOT NULL, address TEXT NOT NULL, created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS order_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id),
+  status TEXT NOT NULL CHECK(status IN ('待收货','已完成','已取消')),
+  occurred_at INTEGER NOT NULL,
+  UNIQUE(order_id, status)
+);
+
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id,id);
 
 CREATE TABLE IF NOT EXISTS order_items (
