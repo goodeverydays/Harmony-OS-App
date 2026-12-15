@@ -38,8 +38,10 @@ def message(email, subject):
     raise RuntimeError("mail delivery timeout")
 
 
-def request(path, body=None, token=None, method=None):
+def request(path, body=None, token=None, method=None, key=None):
     headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Idempotency-Key"] = key
     if token:
         headers["Authorization"] = "Bearer " + token
     payload = json.dumps(body).encode() if body is not None else None
