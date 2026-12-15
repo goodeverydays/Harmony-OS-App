@@ -79,11 +79,15 @@ func endpoint(handler func(request) (any, error)) gin.HandlerFunc {
 		var dbErr *mysql.MySQLError
 		switch {
 		case err == nil:
-			if data == nil {
+			if _, ok := data.(accepted); ok {
+				c.JSON(202, data)
+			} else if data == nil {
 				c.Status(204)
 			} else {
 				c.JSON(200, data)
 			}
+		case errors.Is(err, queueFull):
+			c.JSON(429, gin.H{"error": "queue_full"})
 		case errors.Is(err, auth.ErrLimited):
 			c.JSON(429, gin.H{"error": "rate_limited"})
 		case errors.Is(err, invalid):
@@ -145,6 +149,8 @@ func (m *market) routes(v *gin.RouterGroup, a api) {
 	seller.POST("/:id/unlist", endpoint(m.transition("offline")))
 	buyer := v.Group("/buyer", a.require("buyer"))
 	m.cartRoutes(buyer)
+	buyer.POST("/order-requests", endpoint(m.enqueue))
+	buyer.GET("/order-requests/:id", endpoint(m.receipt))
 	buyer.POST("/orders", endpoint(m.checkout))
 	buyer.POST("/orders/:id/pay", endpoint(m.pay))
 	buyer.POST("/orders/:id/cancel", endpoint(m.cancel))

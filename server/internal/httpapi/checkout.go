@@ -77,6 +77,9 @@ func (m *market) admit(r request, key string) error {
 }
 
 func (m *market) checkout(r request) (any, error) {
+	return m.submit(r, false)
+}
+func (m *market) submit(r request, queued bool) (any, error) {
 	var in checkout
 	key := r.GetHeader("Idempotency-Key")
 	if !keyPattern.MatchString(key) || r.read(&in) != nil || in.normalize() != nil {
@@ -87,8 +90,17 @@ func (m *market) checkout(r request) (any, error) {
 	}
 	payload, _ := json.Marshal(in)
 	hash := sha256.Sum256(payload)
+	if queued {
+		hash = sha256.Sum256(append([]byte("queue:"), payload...))
+	}
 	var id int64
 	err := m.write(r, func(tx *sql.Tx) error {
+		var capacity int
+		if queued {
+			if err := tx.QueryRowContext(r.ctx, "SELECT capacity FROM admission WHERE lane='checkout' FOR UPDATE").Scan(&capacity); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(r.ctx, `INSERT INTO order_requests(buyer_id,request_key,fingerprint,payload) VALUES(?,?,?,?)
  ON DUPLICATE KEY UPDATE id=id`, r.actor.ID, key, hash[:], string(payload))
 		if err != nil {
@@ -103,6 +115,10 @@ func (m *market) checkout(r request) (any, error) {
 		if !bytes.Equal(saved, hash[:]) {
 			return conflict
 		}
+		if queued {
+			id = req
+			return schedule(r, tx, req, capacity, in)
+		}
 		if old.Valid {
 			id = old.Int64
 			return nil
@@ -110,6 +126,9 @@ func (m *market) checkout(r request) (any, error) {
 		id, err = createOrder(r.ctx, tx, r.actor.ID, in, req)
 		return err
 	})
+	if queued {
+		return accepted{id}, err
+	}
 	return gin.H{"order_id": id}, err
 }
 

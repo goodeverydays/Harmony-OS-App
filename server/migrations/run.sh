@@ -87,7 +87,7 @@ GRANT SELECT(id,order_id,seller_id,total_cents,status) ON commerce.seller_orders
 SQL
 root_sql <<'DDL'
 INSERT INTO commerce.admission(lane,capacity) VALUES('checkout',100) ON DUPLICATE KEY UPDATE lane=lane;
-GRANT SELECT ON commerce.admission TO 'mall_commerce'@'%';
+GRANT SELECT,UPDATE(lane) ON commerce.admission TO 'mall_commerce'@'%';
 GRANT SELECT,INSERT,UPDATE ON commerce.deliveries TO 'mall_commerce'@'%';
 GRANT SELECT(published_at),UPDATE(published_at) ON buyer_auth.outbox TO 'mall_commerce'@'%';
 GRANT SELECT(published_at),UPDATE(published_at) ON seller_auth.outbox TO 'mall_commerce'@'%';
