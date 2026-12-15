@@ -55,6 +55,7 @@ case "$action" in
     dc build api
     ;;
   up) database; start ;;
+  smoke) python3 -B -u delivery/smoke.py "${args[@]}" ;;
   status) dc ps -a ;;
   restart)
     dc restart --no-deps worker api gateway
