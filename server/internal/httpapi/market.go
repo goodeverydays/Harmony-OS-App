@@ -84,6 +84,8 @@ func endpoint(handler func(request) (any, error)) gin.HandlerFunc {
 			} else {
 				c.JSON(200, data)
 			}
+		case errors.Is(err, auth.ErrLimited):
+			c.JSON(429, gin.H{"error": "rate_limited"})
 		case errors.Is(err, invalid):
 			c.JSON(400, gin.H{"error": "invalid_input"})
 		case errors.Is(err, sql.ErrNoRows):
@@ -143,6 +145,7 @@ func (m *market) routes(v *gin.RouterGroup, a api) {
 	seller.POST("/:id/unlist", endpoint(m.transition("offline")))
 	buyer := v.Group("/buyer", a.require("buyer"))
 	m.cartRoutes(buyer)
+	buyer.POST("/orders", endpoint(m.checkout))
 	m.addressRoutes(buyer)
 	admin := v.Group("/admin", a.require("admin"))
 	m.reviewRoutes(admin)

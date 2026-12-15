@@ -62,6 +62,15 @@ func (m *market) saveProduct(r request) (any, error) {
 		if status == "blocked" {
 			return conflict
 		}
+		// Leave room for every outstanding unshipped reservation to return.
+		var reserved int
+		if err = tx.QueryRowContext(r.ctx, `SELECT COALESCE(SUM(i.quantity),0) FROM order_items i
+ JOIN seller_orders s ON s.id=i.seller_order_id WHERE i.product_id=? AND s.status IN ('pending','paid')`, id).Scan(&reserved); err != nil {
+			return err
+		}
+		if reserved+*in.Stock > 1000000 {
+			return conflict
+		}
 		_, err = tx.ExecContext(r.ctx, `UPDATE products SET name=?,category=?,description=?,price_cents=?,stock=?,revision=revision+1
    WHERE id=? AND seller_id=?`, in.Name, in.Category, in.Description, in.Price, *in.Stock, id, r.actor.ID)
 		return err
