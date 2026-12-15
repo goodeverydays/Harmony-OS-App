@@ -153,5 +153,10 @@ func (m *market) routes(v *gin.RouterGroup, a api) {
 	m.addressRoutes(buyer)
 	admin := v.Group("/admin", a.require("admin"))
 	m.reviewRoutes(admin)
+	admin.GET("/orders/:id", endpoint(m.orderSummary))
+	for _, g := range []*gin.RouterGroup{buyer, v.Group("/seller", a.require("seller"))} {
+		g.GET("/orders", endpoint(m.orders))
+		g.GET("/orders/:id", endpoint(m.orderDetail))
+	}
 	m.moderationRoutes(admin)
 }
