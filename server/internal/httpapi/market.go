@@ -148,6 +148,8 @@ func (m *market) routes(v *gin.RouterGroup, a api) {
 	buyer.POST("/orders", endpoint(m.checkout))
 	buyer.POST("/orders/:id/pay", endpoint(m.pay))
 	buyer.POST("/orders/:id/cancel", endpoint(m.cancel))
+	buyer.POST("/orders/:id/seller-orders/:child/receive", endpoint(m.receive))
+	v.POST("/seller/orders/:id/ship", a.require("seller"), endpoint(m.ship))
 	m.addressRoutes(buyer)
 	admin := v.Group("/admin", a.require("admin"))
 	m.reviewRoutes(admin)
