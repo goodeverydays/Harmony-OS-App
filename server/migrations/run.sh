@@ -85,3 +85,10 @@ GRANT SELECT(id,user_id,event_type) ON seller_auth.outbox TO 'mall_commerce'@'%'
 GRANT SELECT(id,buyer_id,total_cents,status,created_at) ON commerce.orders TO 'mall_admin'@'%';
 GRANT SELECT(id,order_id,seller_id,total_cents,status) ON commerce.seller_orders TO 'mall_admin'@'%';
 SQL
+root_sql <<'DDL'
+INSERT INTO commerce.admission(lane,capacity) VALUES('checkout',100) ON DUPLICATE KEY UPDATE lane=lane;
+GRANT SELECT ON commerce.admission TO 'mall_commerce'@'%';
+GRANT SELECT,INSERT,UPDATE ON commerce.deliveries TO 'mall_commerce'@'%';
+GRANT SELECT(published_at),UPDATE(published_at) ON buyer_auth.outbox TO 'mall_commerce'@'%';
+GRANT SELECT(published_at),UPDATE(published_at) ON seller_auth.outbox TO 'mall_commerce'@'%';
+DDL

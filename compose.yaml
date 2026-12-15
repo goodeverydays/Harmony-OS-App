@@ -51,6 +51,21 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
       retries: 10
+  rabbitmq:
+    image: ${RABBIT_IMAGE:-rabbitmq:4.4.2-alpine}
+    hostname: mall-rabbit
+    networks: [private]
+    environment:
+      RABBITMQ_DEFAULT_USER: mall
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:?required}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    volumes:
+      - messages:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 8s
+      retries: 15
   mailpit:
     image: axllent/mailpit:v1.27
     networks: [private, local]
@@ -84,3 +99,4 @@ networks:
 volumes:
   data:
   socket:
+  messages:

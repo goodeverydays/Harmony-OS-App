@@ -47,3 +47,17 @@ CREATE TABLE IF NOT EXISTS order_requests (
  UNIQUE(buyer_id,request_key), INDEX(state,created_at),
  FOREIGN KEY(order_id) REFERENCES orders(id)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS deliveries (
+ kind ENUM('buyer','seller','checkout') NOT NULL,
+ source_id BIGINT UNSIGNED NOT NULL,
+ state ENUM('waiting','published','done','dead') NOT NULL DEFAULT 'waiting',
+ failures INT NOT NULL DEFAULT 0,
+ next_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ finished_at DATETIME(6),
+ PRIMARY KEY(kind,source_id), INDEX(state,next_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS admission (
+ lane VARCHAR(24) PRIMARY KEY, capacity INT NOT NULL CHECK(capacity BETWEEN 0 AND 1000)
+) ENGINE=InnoDB;
