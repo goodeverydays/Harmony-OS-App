@@ -93,3 +93,11 @@ GRANT SELECT,INSERT,UPDATE ON commerce.deliveries TO 'mall_commerce'@'%';
 GRANT SELECT(published_at),UPDATE(published_at) ON buyer_auth.outbox TO 'mall_commerce'@'%';
 GRANT SELECT(published_at),UPDATE(published_at) ON seller_auth.outbox TO 'mall_commerce'@'%';
 DDL
+
+# Buyer engagement
+migrate commerce < /migrations/engagement.sql
+root_sql <<'SQL'
+GRANT SELECT,INSERT,UPDATE,DELETE ON commerce.favorites TO 'mall_commerce'@'%';
+GRANT SELECT,INSERT,DELETE ON commerce.recent_views TO 'mall_commerce'@'%';
+GRANT SELECT,INSERT ON commerce.reviews TO 'mall_commerce'@'%';
+SQL
