@@ -48,6 +48,6 @@ C1 推送点为 1e46e51。在其上补充封禁事件处理、RabbitMQ Worker、
 
 已接入三身份注册、登录和鉴权，买家收藏与已购评价，卖家商品与发货，管理员投影与治理。运行及验收步骤见[在线客户端说明](../app/README.md)。
 
-- Go 测试、vet、模块校验、Compose 配置与 API 构建通过。既有 MySQL 8.4 开发卷执行增量迁移，配合 Redis、Mailpit、RabbitMQ 和 Worker 运行。商品与治理六组、跨店订单四组 HTTP 回归通过。
+- Go 测试、vet、模块校验、Compose 配置与 API 构建通过。既有 MySQL 8.4 开发卷执行增量迁移，配合 Redis、Mailpit、RabbitMQ 和 Worker 运行。商品与治理六组、跨店订单四组、消息和故障恢复十组 HTTP 回归通过。复测后队列接纳容量恢复为 100。
 - 三组主机侧在线联调通过。覆盖三角色同邮箱独立登录、跨店排队及履约、购物车版本冲突、收藏及评价资格、子单隔离、管理审计与封禁、入口处理函数以及退出和 401 后的状态清理。旧 SQLite 示例六项单独通过。主机适配器不渲染 ArkUI。
 - Cloud 无匹配 API 20 SDK、Hvigor、hdc 或可用设备。TypeScript 主机检查使用替代类型声明，排除 ArkUI 声明式布局。HAP、签名、设备 HTTPS 信任、软键盘、导航与真实渲染均待 E 阶段原生验收。尚未部署或合入 main。
