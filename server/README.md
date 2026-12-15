@@ -1,4 +1,4 @@
-# 商城服务端 · A 阶段
+# 商城服务端 · B 阶段
 
 Go 1.26、Gin、MySQL 8.4、Redis 7.4 和 Mailpit。开发栈仅在本机开放 API 与测试收件箱。客户端目前仍独立使用本地数据。
 
@@ -29,12 +29,17 @@ docker compose run --rm --no-deps invite -email operator@example.test
 
 ## 隔离与验证
 
-迁移任务通过共享 MySQL 套接字引导建库和授权，使用 mall_migrate 账户执行表结构迁移。三个身份库各自使用独立运行账户，API 只读取与写入业务所需字段。mall_issuer 只可新增邀请。commerce 库为下一阶段预留单独账号。运行 API 不需要 root、迁移或邀请签发密钥。
+迁移任务通过共享 MySQL 套接字引导建库和授权，使用 mall_migrate 账户执行表结构迁移。三个身份库各自使用独立运行账户，API 只读取与写入业务所需字段。mall_issuer 只可新增邀请。commerce 运行账户管理商品、购物车和地址，仅读取买卖家编号与状态。管理账户通过掩码视图读取账号摘要，可更新账号状态及商品下架状态并写入审计。运行 API 不需要 root、迁移或邀请签发密钥。
 
 ```sh
 make -C server test
-python3 server/tests/acceptance.py
+python3 -B server/tests/acceptance.py
+python3 -B server/tests/commerce.py
 docker compose stop
 ```
 
 验收脚本使用当前 Compose 项目和本机回环地址，创建随机合成账号，模拟状态变化并检查数据库、Redis 和邮件。仅在本项目独立开发栈运行，避免与其他验收并发。数据保留在本地卷中。容器内运行的 Linux 二进制由主机预先编译，Docker 构建只复制两个可执行文件。
+
+## 商品和治理
+
+[业务接口与状态约束](../docs/commerce.md)列出了卖家商品、公开浏览、买家购物车和地址、管理员审核及封禁事件的使用方式。升级已有 A 阶段开发栈时保留原配置和数据卷，重新构建后执行 `docker compose up -d --build api`，等待迁移成功再验收。仅验证 B 时可单独运行 `python3 -B server/tests/commerce.py`。

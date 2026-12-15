@@ -3,7 +3,7 @@
 简易商城的客户端和服务端在同一仓库中分目录维护。
 
 - [app/](app/) 是 HarmonyOS NEXT 客户端。请在 DevEco Studio 中打开 `app/`，选择 `entry` 模块运行。详见[客户端运行说明](app/README.md)。
-- [server/](server/) 提供 Go/Gin 三角色认证服务和 Compose 联调说明。客户端仍使用设备本地数据库，可独立运行。
+- [server/](server/) 提供 Go/Gin 三角色认证、商品、购物车、地址及管理员审核接口。客户端仍使用设备本地数据库，可独立运行。
 
 在仓库根目录使用 Node.js 24 运行客户端业务测试。
 
