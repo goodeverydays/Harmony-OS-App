@@ -247,8 +247,11 @@ func createOrder(ctx context.Context, tx *sql.Tx, buyer int64, in checkout, req 
 			}
 		}
 	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM carts WHERE buyer_id=? AND selected=1", buyer); err != nil {
-		return 0, err
+	// Under READ COMMITTED a new line can appear after validation.
+	for _, q := range in.Items {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM carts WHERE buyer_id=? AND product_id=? AND selected=1", buyer, q.Product); err != nil {
+			return 0, err
+		}
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE order_requests SET order_id=?,state='created' WHERE id=?", id, req)
 	return id, err
