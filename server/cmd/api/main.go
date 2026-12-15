@@ -35,6 +35,7 @@ func main() {
 	if err != nil {
 		log.Fatal("session initialization failed")
 	}
-	server := http.Server{Addr: ":8080", Handler: httpapi.Router(sessions), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: time.Minute}
+	commerce := platform.Open("commerce", "commerce", "COMMERCE_PASSWORD")
+	server := http.Server{Addr: ":8080", Handler: httpapi.Router(sessions, commerce), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: time.Minute}
 	log.Fatal(server.ListenAndServe())
 }

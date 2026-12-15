@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -31,7 +32,7 @@ func fail(c *gin.Context, err error, status int) {
 
 type api struct{ sessions *auth.Sessions }
 
-func Router(sessions *auth.Sessions) *gin.Engine {
+func Router(sessions *auth.Sessions, db *sql.DB) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.SetTrustedProxies(nil)
@@ -60,6 +61,8 @@ func Router(sessions *auth.Sessions) *gin.Engine {
 		}
 		c.Status(204)
 	})
+	store := market{db: db, admin: sessions.Accounts.Databases["admin"], cache: sessions.Accounts.Redis, readers: make(chan struct{}, 8)}
+	store.routes(v, a)
 	return r
 }
 
