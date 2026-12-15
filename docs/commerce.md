@@ -34,7 +34,7 @@
 
 | 方法和路径 | 行为 |
 | --- | --- |
-| GET /buyer/cart | 按卖家和商品编号排序，返回 items、selected_count、total_cents 和 can_checkout |
+| GET /buyer/cart | 按卖家和商品编号排序，返回 cart_version、items、selected_count、total_cents 和 can_checkout |
 | PUT /buyer/cart/{productId} | quantity 为 1–999 的目标数量，selected 为布尔值。至少传一项。首次加入须传数量，默认选中 |
 | DELETE /buyer/cart/{productId} | 移除本人的单项 |
 | POST /buyer/cart/batch | action 可为 select_all、clear_selection 或 delete_selected |
