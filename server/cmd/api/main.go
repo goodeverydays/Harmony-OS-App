@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"github.com/goodeverydays/Harmony-OS-App/server/internal/delivery"
 	"log"
 	"net/http"
 	"net/url"
@@ -12,16 +11,36 @@ import (
 	"time"
 
 	"github.com/goodeverydays/Harmony-OS-App/server/internal/auth"
+	"github.com/goodeverydays/Harmony-OS-App/server/internal/delivery"
 	"github.com/goodeverydays/Harmony-OS-App/server/internal/httpapi"
 	"github.com/goodeverydays/Harmony-OS-App/server/internal/platform"
 	"github.com/redis/go-redis/v9"
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "probe" {
+		client := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{}}
+		response, err := client.Get("http://127.0.0.1:8080/readyz")
+		if err != nil || response.StatusCode != http.StatusNoContent {
+			os.Exit(1)
+		}
+		response.Body.Close()
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "worker" {
 		db := platform.Open("commerce", "commerce", "COMMERCE_PASSWORD")
 		broker := url.URL{Scheme: "amqp", Host: platform.Required("RABBIT_ADDR"), User: url.UserPassword("mall", platform.Required("RABBIT_PASSWORD"))}
-		delivery.Run(db, broker.String())
+		go delivery.Run(db, broker.String())
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+			if !delivery.Ready() {
+				w.WriteHeader(503)
+				return
+			}
+			w.WriteHeader(204)
+		})
+		worker := http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 3 * time.Second, IdleTimeout: 10 * time.Second}
+		log.Fatal(worker.ListenAndServe())
 		return
 	}
 	codeKey := platform.Secret("CODE_KEY")

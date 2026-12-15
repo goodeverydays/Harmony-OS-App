@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/goodeverydays/Harmony-OS-App/server/internal/auth"
@@ -44,6 +46,21 @@ func Router(sessions *auth.Sessions, db *sql.DB) *gin.Engine {
 			}
 		}()
 		c.Next()
+	})
+	r.GET("/readyz", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
+		defer cancel()
+		if sessions.Accounts.Redis.Ping(ctx).Err() != nil || db.PingContext(ctx) != nil {
+			c.Status(503)
+			return
+		}
+		for _, store := range sessions.Accounts.Databases {
+			if store.PingContext(ctx) != nil {
+				c.Status(503)
+				return
+			}
+		}
+		c.Status(204)
 	})
 	a := api{sessions}
 	v := r.Group("/api/v1")

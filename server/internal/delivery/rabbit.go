@@ -6,10 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"sync/atomic"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
+
+var lastPoll atomic.Int64
+
+// Report readiness only after a successful DB scan on a live consumer.
+func Ready() bool { return time.Since(time.Unix(lastPoll.Load(), 0)) < 10*time.Second }
 
 const queue = "commerce.work"
 const deadQueue = "commerce.dead"
@@ -105,6 +111,7 @@ func session(db *sql.DB, url string) error {
 	defer poll.Stop()
 	scan := time.NewTicker(time.Second)
 	defer scan.Stop()
+	defer lastPoll.Store(0)
 	log.Print("commerce worker connected")
 	for {
 		select {
@@ -118,6 +125,9 @@ func session(db *sql.DB, url string) error {
 		case <-scan.C:
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 			err = stage(ctx, db)
+			if err == nil {
+				lastPoll.Store(time.Now().Unix())
+			}
 			cancel()
 			if err != nil {
 				return err
