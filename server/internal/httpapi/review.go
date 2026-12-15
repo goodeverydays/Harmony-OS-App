@@ -74,7 +74,7 @@ var contact = regexp.MustCompile(`[^\s@]+@[^\s@]+|[0-9][0-9 ()+-]{6,}[0-9]`)
 
 func (m *market) auditTrail(r request) (any, error) {
 	kind := r.Query("target")
-	if kind != "product" && kind != "buyer" && kind != "seller" {
+	if kind != "order" && kind != "product" && kind != "buyer" && kind != "seller" {
 		return nil, invalid
 	}
 	id, err := parseID(r.Query("id"))
