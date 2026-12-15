@@ -1,0 +1,135 @@
+openapi: 3.0.3
+info:
+  title: 商城身份服务
+  version: 1.0.0
+servers:
+  - url: http://127.0.0.1:18080/api/v1
+paths:
+  /auth/{role}/codes:
+    parameters:
+      - $ref: '#/components/parameters/Role'
+    post:
+      summary: 发送有效期 5 分钟的验证码到本机测试收件箱
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Email'
+      responses:
+        '202': {description: 邮件已提交}
+        '400': {description: 请求不合法}
+        '429': {description: 触发频率限制}
+        '503': {description: 依赖服务不可用}
+  /auth/{role}/register:
+    parameters:
+      - $ref: '#/components/parameters/Role'
+    post:
+      summary: 注册指定身份，管理员必须同时提交内部邀请
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Credentials'
+                - type: object
+                  required: [code]
+                  properties:
+                    code: {type: string, pattern: '^[0-9]{6}$', writeOnly: true}
+                    invite: {type: string, writeOnly: true, description: admin 必填}
+      responses:
+        '201': {description: 注册成功}
+        '400': {description: 注册信息无效}
+        '429': {description: 触发频率限制}
+        '503': {description: 依赖服务不可用}
+  /auth/{role}/login:
+    parameters:
+      - $ref: '#/components/parameters/Role'
+    post:
+      summary: 登录指定身份
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: 令牌有效期以秒为单位
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, role, expires_in]
+                properties:
+                  access_token: {type: string}
+                  role: {$ref: '#/components/schemas/Role'}
+                  expires_in: {type: integer}
+        '400': {description: 请求不合法}
+        '401': {description: 登录失败}
+        '429': {description: 触发频率限制}
+        '503': {description: 依赖服务不可用}
+  /me:
+    get:
+      summary: 查询当前会话身份
+      security: [{bearer: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Identity'}
+        '401': {description: 会话无效或账号不可用}
+        '503': {description: 依赖服务不可用}
+  /{role}/me:
+    parameters:
+      - $ref: '#/components/parameters/Role'
+    get:
+      summary: 验证角色并读取个人信息
+      security: [{bearer: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Identity'}
+        '401': {description: 会话无效或账号不可用}
+        '403': {description: 身份不匹配}
+        '503': {description: 依赖服务不可用}
+  /logout:
+    post:
+      summary: 撤销当前会话
+      security: [{bearer: []}]
+      responses:
+        '204': {description: 已退出}
+        '401': {description: 会话无效或账号不可用}
+        '503': {description: 依赖服务不可用}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Role:
+      name: role
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Role'}
+  schemas:
+    Role: {type: string, enum: [buyer, seller, admin]}
+    Email:
+      type: object
+      required: [email]
+      properties:
+        email: {type: string, format: email, description: 使用 .test 测试域}
+    Credentials:
+      allOf:
+        - $ref: '#/components/schemas/Email'
+        - type: object
+          required: [password]
+          properties:
+            password: {type: string, format: password, writeOnly: true, description: UTF-8 编码后 8 至 72 字节}
+  responses:
+    Identity:
+      description: 当前身份
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [id, role, email, status]
+            properties:
+              id: {type: integer, format: int64}
+              role: {$ref: '#/components/schemas/Role'}
+              email: {type: string, format: email}
+              status: {type: string, enum: [active]}
