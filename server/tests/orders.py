@@ -66,6 +66,13 @@ def main():
     path = f"{orders}/{oid}"
     view = call("GET", path, user)
     assert view["address"]["detail"] == home["detail"] and view["total_cents"] == 2500
+    original = call("GET", f"products/{x}")
+    edit = {k: original[k] for k in ("name","category","description","stock","price_cents")}
+    call("PUT",f"seller/products/{x}",a,dict(edit,stock=1000000),409)
+    call("PUT",f"seller/products/{x}",a,dict(edit,name=edit["name"]+"改",price_cents=3200))
+    snapshot = call("GET",path,user)["seller_orders"][0]["items"][0]
+    assert snapshot["price_cents"] == 1250 and snapshot["name"] == edit["name"]
+    call("PUT",f"seller/products/{x}",a,edit)
     assert len(view["seller_orders"]) == 2 and call("GET", orders, user)[0]["id"] == oid
     print("PASS atomic rollback, canonical replay, key conflict, unselected lines, address snapshot")
     ca, cb = [s["id"] for s in view["seller_orders"]]
