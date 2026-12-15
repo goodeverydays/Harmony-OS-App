@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/goodeverydays/Harmony-OS-App/server/internal/httpapi"
 )
@@ -95,7 +96,11 @@ func handle(ctx context.Context, db *sql.DB, j job) (dead bool, err error) {
 		// Even if a deadlock has rolled back the entire transaction, only
 		// count the failure if the same attempt is still pending.
 		tx.Rollback()
-		return recordFailure(ctx, db, j, failures)
+		// The operation deadline may itself have fired. Give the failure
+		// ledger its own short deadline so a timed-out job also has a limit.
+		retryCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		return recordFailure(retryCtx, db, j, failures)
 	}
 	if more {
 		_, err = tx.ExecContext(ctx, "UPDATE deliveries SET state='waiting',next_at=NOW(6) WHERE kind=? AND source_id=?", j.Kind, j.ID)

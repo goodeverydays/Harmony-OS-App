@@ -27,6 +27,10 @@ func (s sender) send(ctx context.Context, j job) error {
 	if err := s.ch.PublishWithContext(ctx, "", queue, true, false, amqp.Publishing{DeliveryMode: amqp.Persistent, ContentType: "application/json", Body: body}); err != nil {
 		return err
 	}
+	return s.confirm(ctx)
+}
+
+func (s sender) confirm(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
