@@ -3,11 +3,11 @@
  *
  * 系统根据 entry/src/main/module.json5 中 abilities 的 srcEntry 找到此文件。
  * 点击桌面应用图标 → 系统创建 EntryAbility → onCreate() →
- * 创建 WindowStage → onWindowStageCreate() → 加载 pages/LoginPage。
+ * 创建 WindowStage → onWindowStageCreate() → 加载 pages/OnlinePage。
  *
- * UIAbility 是系统管理的应用组件；pages/LoginPage.ets 等是 ArkUI 页面组件。
+ * UIAbility 是系统管理的应用组件；pages/OnlinePage.ets 等是 ArkUI 页面组件。
  * 两者的生命周期层级不同，不能把 onCreate 与页面的 aboutToAppear 混为一谈。
- * 商城页面跳转、数据读写分别在页面和 Store 中，本文件只做启动准备。
+ * 商城页面跳转、数据读写分别在页面和在线服务 中，本文件只做启动准备。
  */
 // AbilityKit 提供 UIAbility 基类及应用颜色模式枚举。
 import { ConfigurationConstant, UIAbility } from '@kit.AbilityKit';
@@ -37,7 +37,7 @@ export default class EntryAbility extends UIAbility {
     // 窗口创建后进入登录页，其他生命周期无需额外处理。
     // 页面路径来自 resources/base/profile/main_pages.json，不带 .ets 扩展名。
     // 第二个参数是完成回调；箭头函数接收系统返回的 BusinessError 信息。
-    windowStage.loadContent('pages/LoginPage', (error) => {
+    windowStage.loadContent('pages/OnlinePage', (error) => {
       // 非零 code 表示装载失败；%{public}s 是可公开输出的字符串占位符。
       if (error.code) { hilog.error(0, '商城', '页面加载失败：%{public}s', error.message); }
     });

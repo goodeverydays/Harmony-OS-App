@@ -1,12 +1,1 @@
-{
-  "src": [
-    "pages/LoginPage",
-    "pages/HomePage",
-    "pages/ProductDetailPage",
-    "pages/CheckoutPage",
-    "pages/AddressPage",
-    "pages/OrderDetailPage",
-    "pages/FavoritesPage",
-    "pages/ReviewsPage"
-  ]
-}
+{"src":["pages/OnlinePage"]}

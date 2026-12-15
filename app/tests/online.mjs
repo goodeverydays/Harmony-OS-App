@@ -11,6 +11,17 @@ import { join } from 'node:path'
 import { test, after } from 'node:test'
 
 const root = new URL('../entry/src/main/ets/online/', import.meta.url)
+const page = new URL('../pages/OnlinePage.ets',root)
+const isApp = url => url === page.href || url?.startsWith(root.href)
+// Execute the authored page handlers on the host. Declarative ArkUI
+// markup, decorators and rendering are excluded from this test.
+function handlers(text) {
+  return text.replace(/^  (?:@Builder\n  [^\n]+|build\(\) \{)\n[\s\S]*?^  \}$/gm,'')
+    .replace(/@(Entry|Component|Observed|State|ObjectLink|Prop)\b/g,'')
+    .replace(/^struct OnlinePage/m,'export class OnlinePage')
+    .replace(/export struct /g,'export class ')
+    .replace('new Scroller()','null')
+}
 const tmp = mkdtempSync(join(tmpdir(), 'mall-tls-'))
 const key = join(tmp, 'test.key')
 const cert = join(tmp, 'test.crt')
@@ -54,15 +65,16 @@ export const http = {
 globalThis.testNetworkKit=http
 const hooks=registerHooks({
   resolve(specifier,context,next){
-    if(context.parentURL?.startsWith(root.href)){
+    if(isApp(context.parentURL)){
+      if(specifier==='@kit.ArkTS')return {url:'data:text/javascript,import {randomUUID} from \'node:crypto\';export const util={generateRandomUUID:randomUUID}',shortCircuit:true}
       if(specifier==='@kit.NetworkKit')return {url:'data:text/javascript,export const http=globalThis.testNetworkKit',shortCircuit:true}
-      if(specifier.startsWith('./'))return next(new URL(specifier+'.ets',root).href,context)
+      if(specifier.startsWith('.'))return next(new URL(specifier+'.ets',context.parentURL).href,context)
     }
     return next(specifier,context)
   },
   load(url,context,next){
-    if(!url.startsWith(root.href))return next(url,context)
-    return {format:'module',shortCircuit:true,source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8'))}
+    if(!isApp(url))return next(url,context)
+    return {format:'module',shortCircuit:true,source:stripTypeScriptTypes(handlers(readFileSync(new URL(url),'utf8')))}
   }
 })
 after(()=>{relay.close();hooks.deregister();assert.equal(open,0)})
@@ -207,4 +219,97 @@ test('online role workspaces use the real cart, receipts, fulfillment and modera
   await admin.moderate('seller',sid,'unban','测试解封')
   await resultOf(()=>buyer.order(oid),o=>o.status==='partial_invalid')
   for(const c of [seller,buyer,other,admin])await c.logout()
+})
+
+test('entry route and authored handler state across checkout, logout, identity switch and 401',async()=>{
+  const main = new URL('../entry/src/main/',import.meta.url)
+  const read = name=>readFileSync(new URL(name,main),'utf8')
+  assert.match(read('ets/entryability/EntryAbility.ets'),/loadContent\('pages\/OnlinePage'/)
+  assert.deepEqual(JSON.parse(read('resources/base/profile/main_pages.json')).src,['pages/OnlinePage'])
+  assert.ok(JSON.parse(read('module.json5')).module.requestPermissions.some(p=>p.name==='ohos.permission.INTERNET'))
+  const {OnlinePage}=await import(page)
+  const {Catalog}=await import(new URL('Catalog.ets',root))
+  const {AddressBook,Basket}=await import(new URL('Basket.ets',root))
+  const {Orders}=await import(new URL('Orders.ets',root))
+  const {SellerCatalog,AdminDesk}=await import(new URL('Management.ets',root))
+  const entry=new OnlinePage()
+  const ui=entry.ui
+  const ready=async()=>{await resultOf(async()=>!ui.busy,Boolean)}
+  function component(ctor){const view=new ctor();view.ui=ui;return view}
+  const shared=rand()+'@example.test'
+  entry.origin=origin
+  for(const role of ['seller','buyer','admin']){
+    entry.choose(role)
+    entry.signup=true
+    entry.email=shared
+    const pwd=rand()
+    entry.password=pwd
+    entry.send()
+    await ready()
+    entry.code=mail(shared,role)
+    if(role==='admin')entry.invite=mail(shared,role,true)
+    entry.submit()
+    await ready()
+    assert.equal(entry.signup,false)
+    assert.equal(entry.password.length+entry.invite.length+entry.code.length,0)
+    entry.password=pwd
+    entry.submit()
+    await ready()
+    assert.equal(ui.role,role)
+    if(role==='seller'){
+      const shop=component(SellerCatalog)
+      shop.name=rand();shop.category=rand();shop.amount='13.08';shop.stock='5'
+      shop.save()
+      await ready()
+      assert.equal(shop.rows[0].price_cents,1308)
+      await ui.api.publish(shop.rows[0].id,true)
+      entry.fixture=shop.rows[0].id
+    }
+    if(role==='buyer'){
+      const catalog=component(Catalog)
+      catalog.open(entry.fixture)
+      await ready()
+      assert.equal(catalog.product.id,entry.fixture)
+      await ui.api.add(entry.fixture)
+      const book=component(AddressBook)
+      book.name='合成用户';book.phone='13800000000';book.detail='教学地址'
+      book.save()
+      await ready()
+      const basket=component(Basket)
+      basket.aboutToAppear()
+      await ready()
+      basket.prepare('普通')
+      await ready()
+      assert.equal(basket.confirm,'普通')
+      basket.submit()
+      await ready()
+      assert.equal(ui.tab,'订单')
+      const orders=component(Orders)
+      orders.aboutToAppear()
+      await ready()
+      assert.equal(orders.order.total_cents,1308)
+      entry.buyer=ui.api.who.id
+    }
+    if(role==='admin'){
+      const admin=component(AdminDesk)
+      admin.kind='buyer';admin.numberText=String(entry.buyer)
+      admin.query()
+      await ready()
+      assert.ok(admin.summary.masked_email.includes('***'))
+      // A revoked session is observed through the same authenticated read.
+      await ui.api.request('POST','/logout')
+      ui.receiptId='123'
+      admin.query()
+      await ready()
+      assert.equal(ui.role,'')
+      assert.equal(ui.receiptId,'')
+      assert.equal(ui.api.who.id,0)
+    }else{
+      ui.receiptId='123'
+      entry.leave()
+      await ready()
+      assert.equal(ui.role,'')
+      assert.equal(ui.receiptId,'')
+    }
+  }
 })

@@ -18,17 +18,6 @@ export class Screen {
   orderId: number = 0
   productId: number = 0
 
-  constructor() {
-    this.api.onClear = () => {
-      this.role = ''
-      this.tab = '逛逛'
-      this.receiptId = ''
-      this.orderId = 0
-      this.productId = 0
-      this.notice = ''
-    }
-  }
-
   async run(task: () => Promise<void>): Promise<void> {
     if (this.busy) { return }
     this.busy = true
@@ -38,6 +27,15 @@ export class Screen {
     } catch (e) {
       this.notice = explain(e as Error)
     } finally {
+      // Reset through the observed instance so the previous workspace is
+      // unmounted even when the server revoked the token during a request.
+      if (this.role && !this.api.who.id) {
+        this.role = ''
+        this.tab = '逛逛'
+        this.receiptId = ''
+        this.orderId = 0
+        this.productId = 0
+      }
       this.busy = false
     }
   }
