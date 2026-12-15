@@ -30,9 +30,7 @@ CREATE USER IF NOT EXISTS 'mall_$role'@'%' IDENTIFIED BY '$pass';
 GRANT CREATE, ALTER, INDEX, REFERENCES, SELECT ON $schema.* TO 'mall_migrate'@'%';
 SQL
   if [ "$role" = commerce ]; then
-    root_sql <<SQL
-GRANT SELECT ON commerce.* TO 'mall_commerce'@'%';
-SQL
+    migrate commerce < /migrations/commerce.sql
     continue
   fi
   migrate "$schema" < /migrations/auth.sql
@@ -49,4 +47,27 @@ migrate admin_auth < /migrations/admin.sql
 root_sql <<SQL
 GRANT SELECT, UPDATE(used_by,used_at) ON admin_auth.invites TO 'mall_admin'@'%';
 GRANT INSERT ON admin_auth.invites TO 'mall_issuer'@'%';
+SQL
+
+for schema in buyer_auth seller_auth; do
+  migrate "$schema" < /migrations/ban.sql
+  root_sql <<SQL
+USE $schema;
+CREATE TRIGGER IF NOT EXISTS enqueue_ban AFTER UPDATE ON users
+FOR EACH ROW INSERT INTO outbox(user_id,event_type)
+ SELECT NEW.id,'account.banned' WHERE NEW.status='banned' AND OLD.status<>'banned';
+CREATE OR REPLACE SQL SECURITY DEFINER VIEW account_summary AS
+ SELECT id,status,CONCAT(LEFT(email,1),'***@***') AS masked_email FROM users;
+GRANT SELECT ON $schema.account_summary TO 'mall_admin'@'%';
+GRANT SELECT(id,status), UPDATE(status) ON $schema.users TO 'mall_admin'@'%';
+GRANT SELECT(id,status) ON $schema.users TO 'mall_commerce'@'%';
+SQL
+done
+root_sql <<'SQL'
+REVOKE IF EXISTS SELECT ON commerce.* FROM 'mall_commerce'@'%';
+GRANT SELECT,INSERT,UPDATE ON commerce.products TO 'mall_commerce'@'%';
+GRANT SELECT,INSERT,UPDATE,DELETE ON commerce.carts TO 'mall_commerce'@'%';
+GRANT SELECT,INSERT,UPDATE,DELETE ON commerce.addresses TO 'mall_commerce'@'%';
+GRANT SELECT(id,seller_id,status,price_cents,stock,revision),UPDATE(status,revision) ON commerce.products TO 'mall_admin'@'%';
+GRANT SELECT,INSERT ON commerce.admin_audit TO 'mall_admin'@'%';
 SQL
