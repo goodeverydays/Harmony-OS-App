@@ -54,7 +54,7 @@ func (in *checkout) normalize() error {
 
 // A short burst gate smooths retries. SQL remains authoritative even if
 // Redis is down or the gate expires before the transaction commits.
-func (m *market) admit(r request, key string) error {
+func (m *market) admit(r request, key string) (bool, error) {
 	ctx, done := context.WithTimeout(r.ctx, 100*time.Millisecond)
 	defer done()
 	prefix := fmt.Sprintf("mall:checkout:%d", r.actor.ID)
@@ -62,18 +62,19 @@ func (m *market) admit(r request, key string) error {
  if n==1 then redis.call('EXPIRE',KEYS[1],5) end
  return n`, []string{prefix}).Int()
 	if err != nil {
-		return nil
+		return false, nil
 	}
 	if n > 20 {
-		return auth.ErrLimited
+		return false, auth.ErrLimited
 	}
 	if ok, err := m.cache.SetNX(ctx, prefix+":"+key, "1", time.Second).Result(); err == nil && !ok {
 		select {
 		case <-time.After(40 * time.Millisecond):
 		case <-ctx.Done():
 		}
+		return true, nil
 	}
-	return nil
+	return false, nil
 }
 
 func (m *market) checkout(r request) (any, error) {
@@ -85,7 +86,8 @@ func (m *market) submit(r request, queued bool) (any, error) {
 	if !keyPattern.MatchString(key) || r.read(&in) != nil || in.normalize() != nil {
 		return nil, invalid
 	}
-	if err := m.admit(r, key); err != nil {
+	follower, err := m.admit(r, key)
+	if err != nil {
 		return nil, err
 	}
 	payload, _ := json.Marshal(in)
@@ -94,7 +96,28 @@ func (m *market) submit(r request, queued bool) (any, error) {
 		hash = sha256.Sum256(append([]byte("queue:"), payload...))
 	}
 	var id int64
-	err := m.write(r, func(tx *sql.Tx) error {
+	// Most followers can replay the committed SQL receipt without a
+	// write transaction. A missed gate or unfinished leader falls through.
+	if follower {
+		var req int64
+		var saved []byte
+		var old sql.NullInt64
+		err = m.db.QueryRowContext(r.ctx, "SELECT id,fingerprint,order_id FROM order_requests WHERE buyer_id=? AND request_key=?", r.actor.ID, key).Scan(&req, &saved, &old)
+		if err == nil {
+			if !bytes.Equal(saved, hash[:]) {
+				return nil, conflict
+			}
+			if queued {
+				return accepted{req}, nil
+			}
+			if old.Valid {
+				return gin.H{"order_id": old.Int64}, nil
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
+	err = m.write(r, func(tx *sql.Tx) error {
 		var capacity int
 		if queued {
 			if err := tx.QueryRowContext(r.ctx, "SELECT capacity FROM admission WHERE lane='checkout' FOR UPDATE").Scan(&capacity); err != nil {
