@@ -197,34 +197,14 @@ func createOrder(ctx context.Context, tx *sql.Tx, buyer int64, in checkout, req 
 		return 0, err
 	}
 	if in.CartVersion != nil && version != *in.CartVersion {
-		return 0, conflict
+		return 0, cartChanged
 	}
 	var recipient, phone, address string
 	if err = tx.QueryRowContext(ctx, "SELECT recipient,phone,detail FROM addresses WHERE buyer_id=? AND id=? FOR SHARE", buyer, in.Address).Scan(&recipient, &phone, &address); err != nil {
 		return 0, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT product_id,quantity FROM carts WHERE buyer_id=? AND selected=1 ORDER BY product_id LIMIT 51 FOR UPDATE", buyer)
-	if err != nil {
+	if err := verifySelection(ctx, tx, buyer, in); err != nil {
 		return 0, err
-	}
-	defer rows.Close()
-	count := 0
-	for rows.Next() {
-		var id int64
-		var qty int
-		if err = rows.Scan(&id, &qty); err != nil {
-			return 0, err
-		}
-		if count >= len(in.Items) || in.Items[count].Product != id || in.Items[count].Quantity != qty {
-			return 0, conflict
-		}
-		count++
-	}
-	if err = rows.Err(); err != nil {
-		return 0, err
-	}
-	if count != len(in.Items) {
-		return 0, conflict
 	}
 	stores := map[int64]*basket{}
 	var total int64
@@ -289,4 +269,32 @@ func createOrder(ctx context.Context, tx *sql.Tx, buyer int64, in checkout, req 
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE order_requests SET order_id=?,state='created' WHERE id=?", id, req)
 	return id, err
+}
+
+// The caller holds the cart revision lock for this buyer.
+func verifySelection(ctx context.Context, tx *sql.Tx, buyer int64, in checkout) error {
+	rows, err := tx.QueryContext(ctx, "SELECT product_id,quantity FROM carts WHERE buyer_id=? AND selected=1 ORDER BY product_id LIMIT 51 FOR UPDATE", buyer)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		var id int64
+		var qty int
+		if err = rows.Scan(&id, &qty); err != nil {
+			return err
+		}
+		if count >= len(in.Items) || in.Items[count].Product != id || in.Items[count].Quantity != qty {
+			return conflict
+		}
+		count++
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if count != len(in.Items) {
+		return conflict
+	}
+	return nil
 }

@@ -1,5 +1,6 @@
 """Fault simulation restricted to synthetic fixtures in the local mall-dev stack."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 from threading import Barrier
 import secrets
 import time
@@ -170,6 +171,57 @@ def dead_count():
     return next(int(s.split()[1]) for s in lines.splitlines() if s.startswith("commerce.dead"))
 
 
+def changed_cart():
+    buyer, seller = account("buyer"), account("seller")
+    uid = call("GET","me",buyer)["id"]
+    a, b = product(seller), product(seller)
+    data = cart(buyer,address(buyer),a)
+    def read():
+        return call("GET","buyer/cart",buyer)
+    def check_rejected(rid):
+        path = f"{queue}/{rid}"
+        wait_for(lambda: call("GET",path,buyer)["state"] == "rejected")
+        assert call("GET",path,buyer) == dict(request_id=rid,state="rejected",reason="cart_changed")
+        assert call("GET",orders,buyer) == [] and stock(a) == stock(b) == 10
+    version = read()["cart_version"]
+    compose("stop","worker")
+    try:
+        rid = submit(buyer,data,"edit")["request_id"]
+        intent = json.loads(sql(f"SELECT payload FROM commerce.order_requests WHERE buyer_id={uid} AND id={rid} AND state='queued'"))
+        assert intent["checkout"] == dict(data,cart_version=version)
+        call("PUT",f"buyer/cart/{a}",buyer,dict(quantity=2),204)
+        call("PUT",f"buyer/cart/{b}",buyer,dict(quantity=1),204)
+        after = read()
+        assert after["cart_version"] > version
+        assert [(i["product_id"],i["quantity"]) for i in after["items"]] == [(a,2),(b,1)]
+        assert submit(buyer,data,"edit")["request_id"] == rid
+        assert submit(buyer,dict(data,cart_version=version),"stale-edit",409)["error"] == "cart_changed"
+    finally:
+        compose("restart","--no-deps","worker")
+    check_rejected(rid)
+    replay("checkout",rid)
+    check_rejected(rid)
+    assert read() == after
+    print("PASS queued A, edited A and added B: persisted conflict, no purchase and both edits survive replay")
+
+    # Same contents after delete/re-add must not revive a prior intent.
+    call("DELETE",f"buyer/cart/{b}",buyer,expected=204)
+    call("PUT",f"buyer/cart/{a}",buyer,dict(quantity=1),204)
+    before = read()
+    compose("stop","worker")
+    try:
+        rid = submit(buyer,dict(data,cart_version=before["cart_version"]),"restore")["request_id"]
+        call("POST","buyer/cart/batch",buyer,dict(action="delete_selected"),204)
+        call("PUT",f"buyer/cart/{a}",buyer,dict(quantity=1),204)
+        after = read()
+        assert before["items"] == after["items"] and before["cart_version"] != after["cart_version"]
+    finally:
+        compose("restart","--no-deps","worker")
+    check_rejected(rid)
+    assert read() == after
+    print("PASS identical cart restored at a new revision cannot revive a stale intent")
+
+
 def queue_cases():
     buyer, other, a = account("buyer"), account("buyer"), account("seller")
     x, y, addr = product(a), product(a), address(buyer)
@@ -239,4 +291,5 @@ if __name__ == "__main__":
     assert __debug__
     contention()
     ban_cases()
+    changed_cart()
     queue_cases()
