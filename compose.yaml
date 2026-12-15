@@ -1,0 +1,86 @@
+name: mall-dev
+x-server: &server
+  build: ./server
+  image: mall-auth:local
+  networks: [private]
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    mailpit: {condition: service_started}
+    redis: {condition: service_healthy}
+x-mail: &mail
+  MYSQL_ADDR: mysql:3306
+  SMTP_ADDR: mailpit:1025
+  SMTP_FROM: mall@example.test
+  SMTP_TEST_ONLY: "true"
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+      MYSQL_ROOT_HOST: localhost
+    volumes:
+      - data:/var/lib/mysql
+      - socket:/var/run/mysqld
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  migrate:
+    image: mysql:8.4
+    entrypoint: ["/bin/sh", "/migrations/run.sh"]
+    networks: [private]
+    depends_on:
+      mysql: {condition: service_healthy}
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+      MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?required}
+      ISSUER_PASSWORD: ${ISSUER_PASSWORD:?required}
+      BUYER_PASSWORD: ${BUYER_PASSWORD:?required}
+      SELLER_PASSWORD: ${SELLER_PASSWORD:?required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?required}
+      COMMERCE_PASSWORD: ${COMMERCE_PASSWORD:?required}
+    volumes:
+      - socket:/var/run/mysqld
+      - ./server/migrations:/migrations:ro
+  redis:
+    image: redis:7.4-alpine
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 10
+  mailpit:
+    image: axllent/mailpit:v1.27
+    networks: [private, local]
+    ports: ["127.0.0.1:18025:8025"]
+    environment:
+      MP_QUIET: "true"
+  api:
+    networks: [private, local]
+    <<: *server
+    ports: ["127.0.0.1:18080:8080"]
+    environment:
+      <<: *mail
+      REDIS_ADDR: redis:6379
+      BUYER_PASSWORD: ${BUYER_PASSWORD:?required}
+      SELLER_PASSWORD: ${SELLER_PASSWORD:?required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?required}
+      COMMERCE_PASSWORD: ${COMMERCE_PASSWORD:?required}
+      JWT_KEY: ${JWT_KEY:?required}
+      CODE_KEY: ${CODE_KEY:?required}
+  invite:
+    <<: *server
+    profiles: [maintenance]
+    entrypoint: ["/invite"]
+    environment:
+      <<: *mail
+      ISSUER_PASSWORD: ${ISSUER_PASSWORD:?required}
+networks:
+  local: {}
+  private:
+    internal: true
+volumes:
+  data:
+  socket:
