@@ -25,10 +25,39 @@ d pull nginx:stable-alpine
 image=$(d image inspect --format "{{.Id}}" nginx:stable-alpine)
 mkdir -p "$p/tls"
 cp -- "$conf" "$p/nginx.conf"
-openssl req -x509 -nodes -newkey rsa:3072 -days 30 -subj "/CN=$ip" \
-  -addext "subjectAltName=IP:$ip" -addext "basicConstraints=critical,CA:TRUE" \
-  -addext "keyUsage=digitalSignature,keyEncipherment,keyCertSign" -addext "extendedKeyUsage=serverAuth" \
-  -keyout "$p/tls/key.pem" -out "$p/tls/cert.pem" 2>"$p/cert-generation.log"
+ca="$p/ca"
+mkdir "$ca"
+cat > "$ca/root.cnf" <<'EOF'
+[req]
+prompt = no
+distinguished_name = dn
+x509_extensions = ca
+[dn]
+CN = Harmony Mall Public Pilot Root
+[ca]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
+EOF
+openssl req -new -x509 -nodes -newkey rsa:3072 -days 365 -config "$ca/root.cnf" \
+  -keyout "$ca/ca.key" -out "$ca/ca.pem" 2>"$ca/root.log"
+openssl req -new -nodes -newkey rsa:3072 -subj "/CN=$ip" \
+  -keyout "$ca/server.key" -out "$ca/server.csr" 2>"$ca/server.log"
+cat > "$ca/server.ext" <<EOF
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+subjectAltName = IP:$ip
+EOF
+openssl x509 -req -in "$ca/server.csr" -CA "$ca/ca.pem" -CAkey "$ca/ca.key" \
+  -CAcreateserial -days 90 -sha256 -extfile "$ca/server.ext" -out "$ca/server.pem"
+openssl verify -x509_strict -CAfile "$ca/ca.pem" -purpose sslserver \
+  -verify_ip $ip "$ca/server.pem"
+cat "$ca/server.pem" "$ca/ca.pem" > "$p/tls/cert.pem"
+cp "$ca/server.key" "$p/tls/key.pem"
 chmod 600 "$p/tls/key.pem"
 cleanup(){
   if [[ -n "$edge_created" ]]; then d stop "$edge" >/dev/null 2>&1 || true; fi
@@ -51,7 +80,7 @@ edge_created=1
 d network connect mall-e-staging_private "$edge"
 d start "$edge" >/dev/null
 check(){
-  curl --noproxy "*" --cacert "$p/tls/cert.pem" --max-time 8 \
+  curl --noproxy "*" --cacert "$ca/ca.pem" --max-time 8 \
     --connect-to "$ip:$port:127.0.0.1:$port" -sS -o /dev/null -w "%{http_code}" "https://$ip:$port$1"
 }
 for i in {1..10}; do
@@ -62,5 +91,6 @@ done
 d update --restart unless-stopped "$edge" "$rules" >/dev/null
 trap - EXIT
 echo "HTTPS=$ip:$port; CATALOG_200; ADMIN_404"
-openssl x509 -in "$p/tls/cert.pem" -noout -fingerprint -sha256 -enddate
-echo "Share only $p/tls/cert.pem with the app build maintainer; never share key.pem."
+openssl x509 -in "$ca/ca.pem" -noout -fingerprint -sha256
+openssl x509 -in "$ca/server.pem" -noout -enddate
+echo "Share only $ca/ca.pem with the app build maintainer; never share key.pem."

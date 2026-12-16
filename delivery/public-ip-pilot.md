@@ -16,9 +16,9 @@ from the new branch in the staging private directory, not in Git's tracked
 deployment credentials. Before any ingress change, confirm the machine has
 memory headroom and port 19443 is free. Pull the official `nginx:stable-alpine`
 image and record its immutable local image ID before use. Create a separate
-certificate with the public IPv4 as an IP SAN and a 30-day expiry; do not
+leaf certificate with the public IPv4 as an IP SAN and a 90-day expiry, signed by a separate test CA; do not
 overwrite the private gateway certificate. Keep the key on the server only.
-For this app-distributed pilot, share the public certificate separately and
+For this app-distributed pilot, share only the public CA certificate separately and
 verify its SHA-256 fingerprint over the authenticated SSH channel. A system-
 trusted IP/server certificate is preferable for a wider rollout.
 
@@ -47,7 +47,7 @@ In an isolated build copy edit `app/entry/src/main/ets/online/BackendConfig.ets`
 
 - Set `BACKEND_ORIGIN` to `https://<public-ip>:19443`, with no path.
 - For a system-trusted chain leave `BACKEND_CA_PEM` empty. For this private
-  pilot, embed only the verified public PEM certificate, never the private key.
+  pilot, embed only the verified public CA PEM certificate, never the private key.
 - Set `BACKEND_SEMANTIC_ENABLED` to `false` for the public build.
 
 Build the debug HAP, verify the SHA-256 and test on an emulator using another
