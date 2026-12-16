@@ -57,3 +57,18 @@ delivery/mall staging status
 4. 未通过则撤掉入口或用同模式 `delivery/mall staging stop`，保留卷和日志，不运行 `down -v`。升级或回滚前备份，并保留部署版本和校验值。
 
 上云前还需要确定服务器、CPU 架构和可用的访问方式。交付包不含任何 .env、访问密钥、证书私钥或数据库备份。
+
+## 低内存 x86_64 服务器：用预编译包
+
+有 `prebuilt-linux-amd64/` 的交付包不需要在服务器安装 Go。确认架构是 x86_64、Docker 可用且回环端口空闲后，从仓库根目录操作：
+
+```sh
+(cd prebuilt-linux-amd64 && sha256sum -c SHA256SUMS)
+export MALL_INTEGRATIONS=off
+delivery/mall staging init 18443
+install -m 0555 prebuilt-linux-amd64/api prebuilt-linux-amd64/invite prebuilt-linux-amd64/gateway .secrets/mall-e-staging/bin/
+delivery/mall staging preflight
+delivery/mall staging build-image
+```
+
+如果现有 Docker 权限不足，先由服务器管理员确认可用的部署方式；不要改 Docker 套接字的权限，不要停止现有服务。内存不足时暂不启动，不能把 swap 视作可用 RAM。完成镜像构建并得到负责人批准后，才执行前面的 `up` 和验收命令。端口 80/443 在用时，首轮保持网关回环绑定，不改现有反向代理。
