@@ -1,3 +1,4 @@
+import { BACKEND_SEMANTIC_ENABLED } from './BackendConfig'
 import { GuideQuery, Product, ProductNotes, Review, price, displayTime } from './Models'
 import { Screen, Action, ink, muted, teal, accent } from './Screen'
 
@@ -33,7 +34,7 @@ export struct Catalog {
       this.guideRows = []
       this.guideReason = ''
       const body: GuideQuery = { query: this.guideText, category: this.guideCategory,
-        budget: this.guideBudget, cheapest: this.guideCheapest, semantic: this.guideSemantic }
+        budget: this.guideBudget, cheapest: this.guideCheapest, semantic: BACKEND_SEMANTIC_ENABLED && this.guideSemantic }
       const result = await this.ui.api.guide(body)
       this.guideRows = result.products
       const f = result.filters
@@ -155,9 +156,11 @@ export struct Catalog {
             Text('低价优先').fontColor(ink)
             Action({ label: '筛选商品', execute: () => this.filterGuide() })
           }
-          Row({ space: 8 }) {
-            Checkbox().select(this.guideSemantic).onChange((v: boolean) => { this.guideSemantic = v })
-            Text('语义匹配（请勿输入个人资料）').fontColor(muted)
+          if (BACKEND_SEMANTIC_ENABLED) {
+            Row({ space: 8 }) {
+              Checkbox().select(this.guideSemantic).onChange((v: boolean) => { this.guideSemantic = v })
+              Text('语义匹配（请勿输入个人资料）').fontColor(muted)
+            }
           }
           if (this.guideRan) {
             if (!this.guideRows.length) { Text('没找到符合条件的在售商品，试试放宽预算或关键词。').fontColor(muted) }

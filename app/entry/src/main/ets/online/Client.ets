@@ -1,3 +1,4 @@
+import { BACKEND_CA_PEM, BACKEND_ORIGIN } from './BackendConfig'
 import { http } from '@kit.NetworkKit'
 
 export class Identity {
@@ -94,6 +95,7 @@ export class Client {
       method: verb, header: headers, expectDataType: http.HttpDataType.STRING,
       usingCache: false, connectTimeout: 5000, readTimeout: 10000
     }
+    if (BACKEND_CA_PEM && this.base === endpoint(BACKEND_ORIGIN)) { options.caData = BACKEND_CA_PEM }
     if (body.length > 0) { options.extraData = body }
     const transport = http.createHttp()
     try {

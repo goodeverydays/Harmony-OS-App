@@ -1,3 +1,4 @@
+import { BACKEND_ORIGIN } from '../online/BackendConfig'
 import { Screen, Action, ink, teal, muted } from '../online/Screen'
 import { Catalog } from '../online/Catalog'
 import { AddressBook, Basket } from '../online/Basket'
@@ -9,7 +10,7 @@ import { AdminDesk, SellerCatalog } from '../online/Management'
 struct OnlinePage {
   @State ui: Screen = new Screen()
   // Fixed at build time; the cloud pilot is reached through the local SSH tunnel.
-  private origin: string = 'https://127.0.0.1:28443'
+  private origin: string = BACKEND_ORIGIN
   @State role: string = 'buyer'
   @State signup: boolean = false
   @State email: string = ''
