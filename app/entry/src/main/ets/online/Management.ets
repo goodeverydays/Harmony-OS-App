@@ -8,7 +8,7 @@ export struct SellerCatalog {
   @ObjectLink ui: Screen
   @State rows: Product[] = []
   @State editing: boolean = false
-  @State id: number = 0
+  @State editingProductId: number = 0
   @State name: string = ''
   @State category: string = ''
   @State description: string = ''
@@ -29,7 +29,7 @@ export struct SellerCatalog {
   }
 
   edit(p: Product): void {
-    this.id = p.id
+    this.editingProductId = p.id
     this.name = p.name
     this.category = p.category
     this.description = p.description
@@ -47,7 +47,7 @@ export struct SellerCatalog {
         name: this.name.trim(), category: this.category.trim(), description: this.description,
         price_cents: Math.round(Number(this.amount) * 100), stock: Number(this.stock)
       }
-      const id = await this.ui.api.saveProduct(this.id, body)
+      const id = await this.ui.api.saveProduct(this.editingProductId, body)
       this.editing = false
       this.ui.notice = '商品 #' + id + ' 已保存'
       await this.refresh(false)
@@ -57,13 +57,13 @@ export struct SellerCatalog {
   build() {
     Column({ space: 12 }) {
       if (this.editing) {
-        Text(this.id ? '编辑商品 #' + this.id : '新建商品草稿').fontColor(ink).fontSize(21)
+        Text(this.editingProductId ? '编辑商品 #' + this.editingProductId : '新建商品草稿').fontColor(ink).fontSize(21)
         TextInput({ text: this.name, placeholder: '商品名称' }).maxLength(100).onChange((v: string) => { this.name = v })
         TextInput({ text: this.category, placeholder: '分类' }).maxLength(40).onChange((v: string) => { this.category = v })
         TextArea({ text: this.description, placeholder: '商品描述' }).maxLength(2000)
           .onChange((v: string) => { this.description = v })
         Text('单价（元）').fontColor(muted)
-        TextInput({ text: this.amount, placeholder: '最多两位小数' }).type(InputType.NumberDecimal)
+        TextInput({ text: this.amount, placeholder: '最多两位小数' }).type(InputType.NUMBER_DECIMAL)
           .onChange((v: string) => { this.amount = v })
         Text('可售库存（件）').fontColor(muted)
         TextInput({ text: this.stock }).type(InputType.Number).onChange((v: string) => { this.stock = v })

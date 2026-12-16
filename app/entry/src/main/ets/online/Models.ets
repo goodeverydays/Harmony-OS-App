@@ -105,14 +105,27 @@ export function price(cents: number): string {
 }
 
 export function statusName(value: string): string {
-  const names: Record<string, string> = {
-    pending: '待付款', paid: '待发货', processing: '履约中', shipped: '已发货',
-    completed: '已完成', invalid: '已失效', partial_invalid: '部分失效', cancelled: '已取消',
-    draft: '草稿', listed: '在售', offline: '已下架', blocked: '平台下架',
-    queued: '排队中', created: '已建单', rejected: '未建单', review: '待人工复核',
-    active: '正常', banned: '已封禁'
+  switch (value) {
+    case 'pending': return '待付款'
+    case 'paid': return '待发货'
+    case 'processing': return '履约中'
+    case 'shipped': return '已发货'
+    case 'completed': return '已完成'
+    case 'invalid': return '已失效'
+    case 'partial_invalid': return '部分失效'
+    case 'cancelled': return '已取消'
+    case 'draft': return '草稿'
+    case 'listed': return '在售'
+    case 'offline': return '已下架'
+    case 'blocked': return '平台下架'
+    case 'queued': return '排队中'
+    case 'created': return '已建单'
+    case 'rejected': return '未建单'
+    case 'review': return '待人工复核'
+    case 'active': return '正常'
+    case 'banned': return '已封禁'
+    default: return value
   }
-  return names[value] || value
 }
 
 export function eventName(value: string): string {

@@ -140,7 +140,7 @@ export class Shop extends Client {
   parcel(id: number): Promise<Parcel> { return this.request<Parcel>('GET', '/seller/orders/' + id) }
 
   ship(id: number, tracking: string): Promise<void> {
-    const data: Record<string, string> = { tracking: tracking.trim() }
+    const data: ShipmentRequest = { tracking: tracking.trim() }
     return this.request<void>('POST', '/seller/orders/' + id + '/ship', JSON.stringify(data))
   }
 
@@ -157,7 +157,7 @@ export class Shop extends Client {
   moderate(kind: string, id: number, action: string, reason: string): Promise<void> {
     if (!reason.trim() || kind === 'order' || (kind === 'product' ? action !== 'takedown' :
       !['ban','unban'].includes(action))) { throw new ApiError(0, 'input') }
-    const data: Record<string, string> = { reason: reason.trim() }
+    const data: ModerationRequest = { reason: reason.trim() }
     return this.request<void>('POST', this.target(kind, id) + '/' + action, JSON.stringify(data))
   }
 
@@ -165,6 +165,9 @@ export class Shop extends Client {
     return this.request<Trail>('GET', '/admin/audit?target=' + encodeURIComponent(kind) + '&id=' + id)
   }
 }
+
+interface ShipmentRequest { tracking: string }
+interface ModerationRequest { reason: string }
 
 interface Batch {
   action: string

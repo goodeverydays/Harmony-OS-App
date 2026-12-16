@@ -8,7 +8,7 @@ import { Screen, Action, ink, muted, accent } from './Screen'
 export struct AddressBook {
   @ObjectLink ui: Screen
   @State rows: Address[] = []
-  @State id: number = 0
+  @State editingAddressId: number = 0
   @State name: string = ''
   @State phone: string = ''
   @State detail: string = ''
@@ -20,7 +20,7 @@ export struct AddressBook {
   }
 
   edit(a: Address): void {
-    this.id = a.id
+    this.editingAddressId = a.id
     this.name = a.recipient
     this.phone = a.phone
     this.detail = a.detail
@@ -30,7 +30,7 @@ export struct AddressBook {
 
   save(): void {
     this.ui.run(async () => {
-      const a: Address = { id: this.id, recipient: this.name, phone: this.phone, detail: this.detail, is_default: this.primary }
+      const a: Address = { id: this.editingAddressId, recipient: this.name, phone: this.phone, detail: this.detail, is_default: this.primary }
       await this.ui.api.saveAddress(a)
       this.edit(new Address())
       this.rows = await this.ui.api.addresses()
@@ -40,7 +40,7 @@ export struct AddressBook {
 
   build() {
     Column({ space: 12 }) {
-      Text(this.id ? '编辑收货地址' : '新增收货地址').fontColor(ink).fontSize(19).fontWeight(FontWeight.Bold)
+      Text(this.editingAddressId ? '编辑收货地址' : '新增收货地址').fontColor(ink).fontSize(19).fontWeight(FontWeight.Bold)
       TextInput({ text: this.name, placeholder: '收件人' }).maxLength(40).onChange((v: string) => { this.name = v })
       TextInput({ text: this.phone, placeholder: '11 位手机号' }).type(InputType.Number).maxLength(11)
         .onChange((v: string) => { this.phone = v })
@@ -51,7 +51,7 @@ export struct AddressBook {
         Text('默认地址').fontColor(ink)
         Blank()
         Action({ label: '保存', execute: () => this.save() })
-        if (this.id) { Action({ label: '取消', quiet: true, execute: () => this.edit(new Address()) }) }
+        if (this.editingAddressId) { Action({ label: '取消', quiet: true, execute: () => this.edit(new Address()) }) }
       }.width('100%')
       ForEach(this.rows, (a: Address) => {
         Column({ space: 8 }) {
@@ -83,7 +83,7 @@ export struct Basket {
   @State deleting: boolean = false
   @State confirm: string = ''
   @State retry: boolean = false
-  private key: string = ''
+  private checkoutKey: string = ''
   private draft: Purchase = new Purchase()
 
   aboutToAppear(): void { this.reload() }
@@ -114,7 +114,7 @@ export struct Basket {
   prepare(mode: string): void {
     this.ui.run(async () => {
       this.draft = preview(this.cart, this.addressId)
-      this.key = util.generateRandomUUID()
+      this.checkoutKey = util.generateRandomUUID()
       this.confirm = mode
       this.retry = false
     })
@@ -124,9 +124,9 @@ export struct Basket {
     this.ui.run(async () => {
       try {
         if (this.confirm === '排队') {
-          this.ui.receiptId = String(await this.ui.api.enqueue(this.draft, this.key))
+          this.ui.receiptId = String(await this.ui.api.enqueue(this.draft, this.checkoutKey))
         } else {
-          this.ui.orderId = await this.ui.api.checkout(this.draft, this.key)
+          this.ui.orderId = await this.ui.api.checkout(this.draft, this.checkoutKey)
         }
         this.ui.go('订单')
       } catch (e) {
@@ -136,7 +136,7 @@ export struct Basket {
         } else {
           this.retry = true
         }
-        throw e
+        throw (e instanceof Error ? e : new Error('request failed'))
       }
     })
   }

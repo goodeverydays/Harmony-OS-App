@@ -12,6 +12,10 @@ interface Grant {
   access_token: string
 }
 
+interface CodeRequest { email: string }
+interface LoginRequest { email: string; password: string }
+interface RegisterRequest { email: string; password: string; code: string; invite?: string }
+
 interface Failure {
   error: string
 }
@@ -115,19 +119,19 @@ export class Client {
   }
 
   async sendCode(role: string, email: string): Promise<void> {
-    const body: Record<string, string> = { email: email.trim() }
+    const body: CodeRequest = { email: email.trim() }
     await this.request<void>('POST', this.authPath(role, 'codes'), JSON.stringify(body))
   }
 
   async register(role: string, email: string, password: string, code: string, invite: string): Promise<void> {
     if (role === 'admin' && !invite.trim()) { throw new ApiError(0, 'input') }
-    const body: Record<string, string> = { email: email.trim(), password: password, code: code.trim() }
-    if (role === 'admin') { body['invite'] = invite.trim() }
+    const body: RegisterRequest = { email: email.trim(), password: password, code: code.trim() }
+    if (role === 'admin') { body.invite = invite.trim() }
     await this.request<void>('POST', this.authPath(role, 'register'), JSON.stringify(body))
   }
 
   async login(role: string, email: string, password: string): Promise<Identity> {
-    const body: Record<string, string> = { email: email.trim(), password: password }
+    const body: LoginRequest = { email: email.trim(), password: password }
     const grant = await this.request<Grant>('POST', this.authPath(role, 'login'), JSON.stringify(body))
     if (role !== grant.role || !grant.access_token) { throw new ApiError(401, 'identity') }
     this.token = grant.access_token
@@ -139,7 +143,7 @@ export class Client {
       return me
     } catch (e) {
       if (generation === this.generation) { this.clear() }
-      throw e
+      throw (e instanceof Error ? e : new Error('request failed'))
     }
   }
 
