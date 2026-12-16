@@ -64,7 +64,8 @@ export struct Action {
 
 @Component
 export struct ParcelCard {
-  item: Parcel = new Parcel()
+  // Order reloads replace this snapshot; keep the card in sync with the parent.
+  @Prop item: Parcel = new Parcel()
   openProduct?: (id: number) => void
 
   build() {
