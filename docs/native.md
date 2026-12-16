@@ -20,7 +20,7 @@ hdc list targets
 
 - 设备 localhost 指向设备本身。交付栈的 18443 只绑定开发机回环地址，Cloud 不自动暴露开发服务。不要把 Cloud 内部地址或开发机自签证书直接用作真机生产地址。
 - 在获授权的隔离测试网络中，用设备可解析的测试域名和系统信任的完整证书链。可在同一开发机另设受控反向代理，只转发 `/api/v1/` 到 `https://127.0.0.1:18443`。代理须信任该实例的测试证书并核验 IP SAN，保留身份和幂等请求头。不要公开 Mailpit、数据库、缓存或消息端口。不要关闭证书验证或增加明文例外。
-- 设备浏览器先验证测试域名下 `/api/v1/products`，再在构建前设置 `app/entry/src/main/ets/online/BackendConfig.ets` 的 `BACKEND_ORIGIN`（HTTPS，不附路径）。测试包的回环地址仅配合 HDC 和 SSH 转发使用。检查 INTERNET 权限及失信证书报错路径。测试邮箱仅接受合成 .test 收件地址，由测试维护者通过隔离收件箱配合验收。正式域名、真实邮件与生产证书另行配置和验收。
+- 设备浏览器先验证测试域名下 `/api/v1/products`，再在构建前设置 `app/entry/src/main/ets/online/BackendConfig.ets` 的 `BACKEND_ORIGIN`（HTTPS，不附路径）。公网功能分支已有可直接使用的 HTTPS 源地址与公开 CA；只有私有测试包需要 HDC 和 SSH 转发。检查 INTERNET 权限及失信证书报错路径。测试邮箱仅接受合成 .test 收件地址，由测试维护者通过隔离收件箱配合验收。正式域名、真实邮件与生产证书另行配置和验收。
 
 ## 必须现场记录
 

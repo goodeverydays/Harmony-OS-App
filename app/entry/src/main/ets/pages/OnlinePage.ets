@@ -9,7 +9,7 @@ import { AdminDesk, SellerCatalog } from '../online/Management'
 @Component
 struct OnlinePage {
   @State ui: Screen = new Screen()
-  // Fixed at build time; the cloud pilot is reached through the local SSH tunnel.
+  // Fixed at build time; the public pilot goes straight to the HTTPS edge.
   private origin: string = BACKEND_ORIGIN
   @State role: string = 'buyer'
   @State signup: boolean = false
@@ -17,8 +17,8 @@ struct OnlinePage {
   @State password: string = ''
   @State code: string = ''
   @State invite: string = ''
-  private roles: string[] = ['buyer', 'seller', 'admin']
-  private names: string[] = ['买家', '卖家', '管理员']
+  private roles: string[] = ['buyer', 'seller']
+  private names: string[] = ['买家', '卖家']
   private buyerTabs: string[] = ['逛逛', '购物车', '地址', '订单']
   private sellerTabs: string[] = ['商品', '订单']
   private scroller: Scroller = new Scroller()

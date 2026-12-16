@@ -2,11 +2,17 @@
 
 HarmonyOS NEXT，ArkTS / ArkUI，SDK 6.0.0（API 20）。应用只注册 `pages/OnlinePage`。旧版商城页面、SQLite 示例和回归测试保留在源码中，在线入口不加载旧 Store，不导入旧密码、地址、购物车或模拟订单。
 
+## 公网模拟器验收（本功能分支）
+
+用 DevEco Studio 打开 `app/`，选择 `entry/default` 和兼容的鸿蒙模拟器运行，或直接安装已交付的公网 HAP。应用默认访问 `https://47.115.223.178:19443`，不需要 SSH、手填地址或自行安装 CA。仓库仅包含试运行的公开 CA 证书，不包含私钥或凭据。登录使用自己的买家或卖家账号；公网导购仅规则模式，管理员及语义模型仍使用私有入口。
+
+下文为维护者的独立开发环境与验收说明。
+
 ## 准备开发服务
 
 1. 在开发机按[服务端说明](../server/README.md)构建并启动 API 和 Worker。升级既有开发栈时保留原数据卷及密钥，执行迁移以建立收藏、浏览和评价表。只用合成测试数据。
-2. Compose 的 HTTP API 默认仅监听开发机 `127.0.0.1:18080`。在授权的隔离测试网络中，准备一台设备可达、证书链受设备信任且域名与证书匹配的 HTTPS 反向代理。代理只转发 `/api/v1/` 到开发机 API，保留路径、Authorization、Idempotency-Key 和 JSON 请求体。不要开放测试邮箱、数据库或消息服务，不记录凭据和请求体。仓库不附证书或公开服务地址。
-3. 在设备侧先确认测试域名能解析并访问 `https://<测试域名>/api/v1/products`，预期返回 JSON 数组。设备或模拟器的 localhost 指向其自身。Cloud 容器的回环地址不能直接作为设备地址。登录和注册页不提供服务地址输入。测试包在 `entry/src/main/ets/online/BackendConfig.ets` 的 `BACKEND_ORIGIN` 固定使用 `https://127.0.0.1:28443`，须配合同设备的调试端口转发和现有 SSH 隧道。其他环境须在构建前换为维护者配置的可信 HTTPS 源地址，不附路径。客户端自行追加 `/api/v1`。证书错误应修复域名或信任链，应用没有关闭校验或启用明文回退。
+2. Compose 的 HTTP API 默认仅监听开发机 `127.0.0.1:18080`。在授权的隔离测试网络中，准备一台设备可达、证书链受设备信任且域名与证书匹配的 HTTPS 反向代理。代理只转发 `/api/v1/` 到开发机 API，保留路径、Authorization、Idempotency-Key 和 JSON 请求体。不要开放测试邮箱、数据库或消息服务，不记录凭据和请求体。本地开发环境不用公网试运行配置。
+3. 在设备侧先确认测试域名能解析并访问 `https://<测试域名>/api/v1/products`，预期返回 JSON 数组。设备或模拟器的 localhost 指向其自身。Cloud 容器的回环地址不能直接作为设备地址。登录和注册页不提供服务地址输入。如需本地回环验收，在独立构建里将 `entry/src/main/ets/online/BackendConfig.ets` 的 `BACKEND_ORIGIN` 设为相应受信的 HTTPS 源地址，并配套转发或代理。客户端自行追加 `/api/v1`。证书错误应修复域名或信任链，应用没有关闭校验或启用明文回退。
 4. 在配套 DevEco Studio 中打开 `app/`，等待工程同步。选择 `entry` 和 `default`，准备 API 20 或更高版本的模拟器或获授权的测试机。真机调试签名只在本机配置。先构建 HAP 再运行，确认出现“登录商城”。`module.json5` 声明了 `ohos.permission.INTERNET`。
 
 [华为工具链版本表](https://developer.huawei.com/consumer/en/doc/harmonyos-releases/deveco-studio-new-features-600/) · [DevEco Studio 安装](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-software-install) · [Network Kit HTTP 请求](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/http-request/)

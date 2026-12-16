@@ -54,7 +54,7 @@ Build the debug HAP, verify the SHA-256 and test on an emulator using another
 network without SSH/HDC reverse forwarding. Check buyer login, catalog,
 rules-only guide and checkout. Check the admin path still returns 404. Rebuild
 before a bundled certificate expires. This is not a web-browser trust change.
-Do not commit the pilot certificate, signing files, tokens or passwords.
+The public-pilot branch includes only its public CA certificate so a second computer can build without SSH. Never commit its private key, signing files, tokens or passwords.
 
 ## Demo catalog
 

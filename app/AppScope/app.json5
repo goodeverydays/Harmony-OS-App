@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "com.campus.simplemall",
+    "bundleName": "com.campus.simplemall.publicpilot",
     "vendor": "campus",
     "versionCode": 1000000,
     "versionName": "1.0.0",
