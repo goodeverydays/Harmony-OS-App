@@ -7,7 +7,7 @@ cd "$MALL_ROOT"
 instance=${1:-}
 action=${2:-}
 [[ "$instance" =~ ^[a-z][a-z0-9-]{0,24}$ && -n "$action" ]] || {
-  echo 'usage: delivery/mall INSTANCE init|build|up|status|restart|stop|invite|smoke|backup|restore' >&2
+  echo 'usage: delivery/mall INSTANCE init|preflight|build|up|status|restart|stop|invite|smoke|backup|restore' >&2
   exit 2
 }
 shift 2
@@ -34,6 +34,13 @@ fi
 [[ -s "$MALL_HOME/.env" ]] || { echo 'Initialize this instance first' >&2; exit 2; }
 export TLS_PORT="$(awk -F= '$1=="TLS_PORT"{print $2}' "$MALL_HOME/.env")"
 args=(--project-name "$COMPOSE_PROJECT_NAME" --env-file "$MALL_HOME/.env" -f compose.yaml -f delivery/compose.yaml)
+integration_mode=${MALL_INTEGRATIONS:-off}
+case "$integration_mode" in
+  off) ;;
+  remote) args+=(-f compose.guide.yaml) ;;
+  local) args+=(-f compose.guide.yaml --profile guide) ;;
+  *) echo 'MALL_INTEGRATIONS must be off, remote or local' >&2; exit 2 ;;
+esac
 if [[ -n ${MALL_TEST_OVERRIDE:-} ]]; then args+=(-f "$MALL_TEST_OVERRIDE"); fi
 dc(){ docker compose "${args[@]}" "$@"; }
 dc config -q
@@ -43,6 +50,7 @@ database(){
 }
 start(){
   dc up -d --wait --wait-timeout 180 redis rabbitmq mailpit
+  if [[ "$integration_mode" == local ]]; then dc up -d --no-deps qdrant; fi
   dc up -d --no-deps --wait --wait-timeout 120 api worker
   dc up -d --no-deps --wait --wait-timeout 120 gateway
   curl --noproxy '*' -fsS --cacert "$MALL_HOME/tls/cert.pem" "https://127.0.0.1:$TLS_PORT/readyz"
@@ -113,6 +121,8 @@ SQL
 }
 
 case "$action" in
+  preflight) printf 'Compose configuration OK (integrations: %s)
+' "$integration_mode" ;;
   backup) backup ;;
   restore) restore "${1:?source instance required}" "${2:?backup name required}" ;;
   build)
