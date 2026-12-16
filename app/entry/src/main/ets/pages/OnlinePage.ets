@@ -8,7 +8,8 @@ import { AdminDesk, SellerCatalog } from '../online/Management'
 @Component
 struct OnlinePage {
   @State ui: Screen = new Screen()
-  @State origin: string = ''
+  // Fixed at build time; the cloud pilot is reached through the local SSH tunnel.
+  private origin: string = 'https://127.0.0.1:28443'
   @State role: string = 'buyer'
   @State signup: boolean = false
   @State email: string = ''
@@ -78,11 +79,6 @@ struct OnlinePage {
           Action({ label: name, quiet: this.role !== this.roles[i], execute: () => this.choose(this.roles[i]) })
         })
       }
-      Text('开发服务地址').fontColor(muted).fontSize(13)
-      TextInput({ placeholder: 'https://域名 或 https://域名:端口', text: this.origin })
-        .onChange((v: string) => { this.origin = v; this.forget() })
-      Text('仅连接自己信任的 HTTPS 服务。设备上的 localhost 指向设备自身。')
-        .fontSize(12).fontColor(muted)
       TextInput({ text: this.email, placeholder: '电子邮箱' }).type(InputType.Email)
         .onChange((v: string) => { this.email = v })
       TextInput({ text: this.password, placeholder: '密码（8 至 72 字节）' }).type(InputType.Password)

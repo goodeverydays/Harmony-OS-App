@@ -41,7 +41,7 @@ export function endpoint(origin: string): string {
 
 export function explain(e: Error): string {
   if (!(e instanceof ApiError)) { return '连接或响应异常，请核对 HTTPS 地址和证书' }
-  if (e.code === 'origin') { return '请输入可信 HTTPS 服务地址，不含路径' }
+  if (e.code === 'origin') { return '服务地址配置错误，请联系维护者' }
   if (e.code === 'cart_changed') { return '购物车已变化。刷新后重新确认商品和金额' }
   if (e.code === 'recheckout_required') { return '订单已关闭，未付款。请重新选择商品结算' }
   if (e.code === 'queue_full') { return '排队已满，暂未接单' }
