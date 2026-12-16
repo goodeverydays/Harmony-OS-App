@@ -1,4 +1,4 @@
-import { Product, ProductNotes, Review, price, displayTime } from './Models'
+import { GuideQuery, Product, ProductNotes, Review, price, displayTime } from './Models'
 import { Screen, Action, ink, muted, teal, accent } from './Screen'
 
 @Component
@@ -15,6 +15,33 @@ export struct Catalog {
   @State ranked: boolean = false
   @State comment: string = ''
   @State score: number = 5
+
+
+  @State guideOn: boolean = false
+  @State guideText: string = ''
+  @State guideCategory: string = ''
+  @State guideBudget: string = ''
+  @State guideCheapest: boolean = false
+  @State guideRan: boolean = false
+  @State guideRows: Product[] = []
+  @State guideReason: string = ''
+
+  filterGuide(): void {
+    this.ui.run(async () => {
+      this.guideRan = false
+      this.guideRows = []
+      this.guideReason = ''
+      const body: GuideQuery = { query: this.guideText, category: this.guideCategory,
+        budget: this.guideBudget, cheapest: this.guideCheapest }
+      const result = await this.ui.api.guide(body)
+      this.guideRows = result.products
+      const f = result.filters
+      this.guideReason = '有货' + (f.max_cents > 0 ? ' · 预算 ≤ ' + price(f.max_cents) : '') +
+        (f.keyword ? ' · 关键词：' + f.keyword : '') + (f.category ? ' · 品类：' + f.category : '') +
+        (f.cheapest ? ' · 低价优先' : '')
+      this.guideRan = true
+    })
+  }
 
   aboutToAppear(): void {
     const id = this.ui.productId
@@ -111,6 +138,28 @@ export struct Catalog {
   build() {
     Column({ space: 12 }) {
       if (this.product.id === 0) {
+        Action({ label: this.guideOn ? '返回商品列表' : '帮我挑商品', quiet: this.guideOn, execute: () => {
+          if (this.guideOn) { this.guideOn = false; this.load('全部') } else { this.guideOn = true }
+        } })
+        if (this.guideOn) {
+          Text('智能导购 · 仅推荐有货商品').fontSize(19).fontColor(ink)
+          TextInput({ placeholder: '例如：200元以内的无线鼠标，优先便宜', text: this.guideText })
+            .maxLength(160).onChange((v: string) => { this.guideText = v })
+          TextInput({ placeholder: '品类（可选）', text: this.guideCategory })
+            .maxLength(40).onChange((v: string) => { this.guideCategory = v })
+          TextInput({ placeholder: '最高预算（元，可选）', text: this.guideBudget })
+            .type(InputType.NUMBER_DECIMAL).maxLength(10).onChange((v: string) => { this.guideBudget = v })
+          Row({ space: 8 }) {
+            Checkbox().select(this.guideCheapest).onChange((v: boolean) => { this.guideCheapest = v })
+            Text('低价优先').fontColor(ink)
+            Action({ label: '筛选商品', execute: () => this.filterGuide() })
+          }
+          if (this.guideRan) {
+            if (!this.guideRows.length) { Text('没找到符合条件的在售商品，试试放宽预算或关键词。').fontColor(muted) }
+            if (this.guideReason) { Text(this.guideReason).fontSize(13).fontColor(teal) }
+            ForEach(this.guideRows, (item: Product) => { this.listing(item) })
+          }
+        } else {
         TextInput({ placeholder: '搜索商品名称或描述', text: this.query })
           .onChange((v: string) => { this.query = v })
         Row({ space: 8 }) {
@@ -129,8 +178,9 @@ export struct Catalog {
         if (!this.list.length && !this.ui.busy) { Text('暂无可显示的商品').fontColor(muted).padding(18) }
         ForEach(this.list, (item: Product) => { this.listing(item) })
         if (this.more) { Action({ label: '更多商品', execute: () => this.load(this.source, true) }) }
+        }
       } else {
-        Action({ label: '‹ 返回列表', quiet: true, execute: () => this.load(this.source) })
+        Action({ label: '‹ 返回列表', quiet: true, execute: () => { if (this.guideOn) { this.product = new Product() } else { this.load(this.source) } } })
         Text(this.product.name).fontSize(25).fontWeight(FontWeight.Bold).fontColor(ink)
         Text(price(this.product.price_cents)).fontSize(25).fontColor(accent)
         Text('商品 #' + this.product.id + '    店铺 ' + this.product.seller_id + '    剩余 ' + this.product.stock)

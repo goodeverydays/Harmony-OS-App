@@ -1,4 +1,5 @@
 import { Client, ApiError } from './Client'
+import { GuideQuery, GuideResult } from './Models'
 import { Address, Cart, CartLine, Listing, Order, Parcel, Product, ProductNotes, Purchase, Quote, Receipt, Summary, Trail } from './Models'
 
 interface Created { id: number }
@@ -125,6 +126,10 @@ export class Shop extends Client {
   cancel(id: number): Promise<void> { return this.request<void>('POST', '/buyer/orders/' + id + '/cancel') }
   receive(id: number, child: number): Promise<void> {
     return this.request<void>('POST', '/buyer/orders/' + id + '/seller-orders/' + child + '/receive')
+  }
+
+  guide(body: GuideQuery): Promise<GuideResult> {
+    return this.request<GuideResult>('POST', '/buyer/guide', JSON.stringify(body))
   }
 
   async saveProduct(id: number, listing: Listing): Promise<number> {

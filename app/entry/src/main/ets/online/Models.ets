@@ -89,6 +89,25 @@ export class ProductNotes {
   eligible_id: number = 0
   reviews: Review[] = []
 }
+
+export interface GuideQuery {
+  query: string
+  category: string
+  budget: string
+  cheapest: boolean
+}
+export class GuideFilters {
+  keyword: string = ''
+  category: string = ''
+  max_cents: number = 0
+  cheapest: boolean = false
+}
+export class GuideResult {
+  products: Product[] = []
+  filters: GuideFilters = new GuideFilters()
+  mode: string = 'rules'
+}
+
 export class Audit {
   id: number = 0
   admin_id: number = 0
