@@ -95,6 +95,7 @@ export interface GuideQuery {
   category: string
   budget: string
   cheapest: boolean
+  semantic: boolean
 }
 export class GuideFilters {
   keyword: string = ''

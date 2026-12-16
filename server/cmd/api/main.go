@@ -54,7 +54,7 @@ func main() {
 	if cache.Ping(ctx).Err() != nil {
 		log.Fatal("redis unavailable")
 	}
-	accounts := auth.Service{Redis: cache, CodeKey: codeKey, Send: platform.TestMail, Databases: map[string]*sql.DB{
+	accounts := auth.Service{Redis: cache, CodeKey: codeKey, Send: platform.SendMail, Databases: map[string]*sql.DB{
 		"buyer":  platform.Open("buyer", "buyer_auth", "BUYER_PASSWORD"),
 		"seller": platform.Open("seller", "seller_auth", "SELLER_PASSWORD"),
 		"admin":  platform.Open("admin", "admin_auth", "ADMIN_PASSWORD"),

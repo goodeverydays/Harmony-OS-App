@@ -78,7 +78,7 @@ func Router(sessions *auth.Sessions, db *sql.DB) *gin.Engine {
 		}
 		c.Status(204)
 	})
-	store := market{db: db, admin: sessions.Accounts.Databases["admin"], cache: sessions.Accounts.Redis, readers: make(chan struct{}, 8)}
+	store := market{guideSemantic: semanticFromEnv(), db: db, admin: sessions.Accounts.Databases["admin"], cache: sessions.Accounts.Redis, readers: make(chan struct{}, 8)}
 	store.routes(v, a)
 	return r
 }

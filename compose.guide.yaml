@@ -1,0 +1,28 @@
+# Optional last overlay: exposes no Qdrant port and permits API egress.
+# Default Compose continues to run without this file.
+services:
+  api:
+    networks: !override [private, local]
+    environment:
+      GUIDE_AI_ENABLED: ${GUIDE_AI_ENABLED:-false}
+      GUIDE_API_BASE: ${GUIDE_API_BASE:-}
+      GUIDE_API_KEY: ${GUIDE_API_KEY:-}
+      GUIDE_EMBEDDING_MODEL: ${GUIDE_EMBEDDING_MODEL:-}
+      GUIDE_EMBEDDING_DIMENSIONS: ${GUIDE_EMBEDDING_DIMENSIONS:-}
+      GUIDE_QDRANT_URL: ${GUIDE_QDRANT_URL:-http://qdrant:6333}
+      GUIDE_QDRANT_COLLECTION: ${GUIDE_QDRANT_COLLECTION:-mall_products_guide}
+      GUIDE_QDRANT_API_KEY: ${GUIDE_QDRANT_API_KEY:-}
+      SMTP_TEST_ONLY: ${SMTP_TEST_ONLY:-true}
+      SMTP_ADDR: ${SMTP_ADDR:-mailpit:1025}
+      SMTP_FROM: ${SMTP_FROM:-mall@example.test}
+      SMTP_TLS_MODE: ${SMTP_TLS_MODE:-starttls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  qdrant:
+    profiles: [guide]
+    image: ${GUIDE_QDRANT_IMAGE:-qdrant/qdrant:v1.20.3}
+    networks: [private]
+    volumes:
+      - guide_vectors:/qdrant/storage
+volumes:
+  guide_vectors:

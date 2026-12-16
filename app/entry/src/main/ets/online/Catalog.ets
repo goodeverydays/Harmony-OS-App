@@ -22,6 +22,7 @@ export struct Catalog {
   @State guideCategory: string = ''
   @State guideBudget: string = ''
   @State guideCheapest: boolean = false
+  @State guideSemantic: boolean = false
   @State guideRan: boolean = false
   @State guideRows: Product[] = []
   @State guideReason: string = ''
@@ -32,11 +33,11 @@ export struct Catalog {
       this.guideRows = []
       this.guideReason = ''
       const body: GuideQuery = { query: this.guideText, category: this.guideCategory,
-        budget: this.guideBudget, cheapest: this.guideCheapest }
+        budget: this.guideBudget, cheapest: this.guideCheapest, semantic: this.guideSemantic }
       const result = await this.ui.api.guide(body)
       this.guideRows = result.products
       const f = result.filters
-      this.guideReason = '有货' + (f.max_cents > 0 ? ' · 预算 ≤ ' + price(f.max_cents) : '') +
+      this.guideReason = (result.mode === 'semantic' ? '语义匹配 · 有货' : '规则筛选 · 有货') + (f.max_cents > 0 ? ' · 预算 ≤ ' + price(f.max_cents) : '') +
         (f.keyword ? ' · 关键词：' + f.keyword : '') + (f.category ? ' · 品类：' + f.category : '') +
         (f.cheapest ? ' · 低价优先' : '')
       this.guideRan = true
@@ -153,6 +154,10 @@ export struct Catalog {
             Checkbox().select(this.guideCheapest).onChange((v: boolean) => { this.guideCheapest = v })
             Text('低价优先').fontColor(ink)
             Action({ label: '筛选商品', execute: () => this.filterGuide() })
+          }
+          Row({ space: 8 }) {
+            Checkbox().select(this.guideSemantic).onChange((v: boolean) => { this.guideSemantic = v })
+            Text('语义匹配（请勿输入个人资料）').fontColor(muted)
           }
           if (this.guideRan) {
             if (!this.guideRows.length) { Text('没找到符合条件的在售商品，试试放宽预算或关键词。').fontColor(muted) }
