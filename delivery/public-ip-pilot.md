@@ -69,9 +69,9 @@ Existing pilot: from the server repository root, run ash delivery/update-public
 ## Public semantic guide trial
 
 The public client exposes an opt-in semantic matching checkbox. The buyer
-must be signed in. Do not enter personal information. Keep **lowest price
-first** off to test semantic ranking; budget, category, published status,
-and stock still constrain results. Rules are used if semantic matching is
+must be signed in. Do not enter personal information. Recognized product
+types, budget, category, published status, and stock constrain candidates.
+**Lowest price first** can sort semantic matches without disabling the model. Rules are used if semantic matching is
 unavailable. The guide sends a search phrase and, when indexing, catalog
 content to the configured embedding service. It does not send account
 credentials or order data.

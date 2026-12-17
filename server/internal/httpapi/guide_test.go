@@ -25,3 +25,39 @@ func TestGuideRules(t *testing.T) {
 		t.Fatalf("%q %+v", q, args)
 	}
 }
+
+func TestGuideProductIntent(t *testing.T) {
+	for _, tc := range []struct {
+		input   string
+		kind    string
+		keyword string
+		budget  int64
+	}{
+		{"100元以内适合图书馆用的鼠标", "鼠标", "适合图书馆用的鼠标", 10000},
+		{"100元以下的商品", "", "", 10000},
+		{"推荐100元以下所有商品", "", "", 10000},
+		{"200鼠标", "鼠标", "鼠标", 20000},
+		{"2.4G无线鼠标", "鼠标", "2.4G无线鼠标", 0},
+		{"100元以下的鼠标垫", "鼠标垫", "鼠标垫", 10000},
+	} {
+		f, err := parseGuide(guideInput{Query: tc.input, Semantic: true, Cheapest: true})
+		if err != nil || f.ProductType != tc.kind || f.Keyword != tc.keyword || f.MaxCents != tc.budget || !f.Cheapest {
+			t.Fatalf("%q: %+v, %v", tc.input, f, err)
+		}
+	}
+	f, err := parseGuide(guideInput{Query: "100元以内适合图书馆用的鼠标", Semantic: true, Cheapest: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Keyword = "" // semantic candidates and their freshness recheck use this scope
+	q, args := guideSQL(f)
+	for _, guard := range []string{"s.status='active'", "p.status='listed'", "p.stock>0", "LOCATE(?,p.name)>0", "p.price_cents<=?", "p.price_cents ASC"} {
+		if !strings.Contains(q, guard) {
+			t.Fatalf("missing %q in %s", guard, q)
+		}
+	}
+	if len(args) != 5 || args[0] != "鼠标" || args[1] != "鼠标垫" || args[2] != "鼠标贴" || args[3] != "鼠标脚贴" || args[4] != int64(10000) ||
+		strings.Count(q, "LOCATE(?,p.name)=0") != 3 || strings.Contains(q, "LOCATE(?,p.description)") {
+		t.Fatalf("semantic scope lost product type: %s, %v", q, args)
+	}
+}

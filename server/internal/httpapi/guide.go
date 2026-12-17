@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -21,13 +22,38 @@ type guideInput struct {
 }
 
 type guideFilters struct {
-	Keyword  string `json:"keyword"`
-	Category string `json:"category"`
-	MaxCents int64  `json:"max_cents"`
-	Cheapest bool   `json:"cheapest"`
+	Keyword     string `json:"keyword"`
+	ProductType string `json:"product_type,omitempty"`
+	Category    string `json:"category"`
+	MaxCents    int64  `json:"max_cents"`
+	Cheapest    bool   `json:"cheapest"`
 }
 
 var budgetToken = regexp.MustCompile(`(?i)(?:预算|不超过|最多|低于)?\s*(-?[0-9]+(?:\.[0-9]+)?)\s*(?:元|块)(?:以内|以下|左右)?`)
+
+// Types in this small catalog vocabulary are hard filters, not model suggestions.
+// Detect specific names before substrings (for example, 鼠标垫 before 鼠标).
+var guideTypes = regexp.MustCompile(`鼠标垫|鼠标贴|鼠标脚贴|鼠标|键盘膜|键盘|耳机盒|耳机|扩展坞|数据线|充电器|台灯|风扇|水壶|背包|登机箱|白板|内胆包|收纳盒|中性笔`)
+var leadingGuideBudget = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*(.+)$`)
+
+func guideProductType(keyword string) string {
+	types := guideTypes.FindAllString(keyword, -1)
+	for _, typ := range types {
+		if strings.HasSuffix(keyword, typ) {
+			return typ
+		}
+	}
+	if len(types) == 0 {
+		return ""
+	}
+	for _, typ := range types[1:] {
+		if typ != types[0] {
+			return "" // Ambiguous intent: do not arbitrarily choose one type.
+		}
+	}
+	return types[0]
+}
+
 var moneyToken = regexp.MustCompile(`^[0-9]{1,7}(?:\.[0-9]{1,2})?$`)
 var guidePhrases = strings.NewReplacer("帮我找", "", "帮我挑", "", "我想买", "", "我想要", "", "推荐", "", "优先便宜", "", "便宜优先", "", "价格从低到高", "", "要有货", "", "有货", "", "，", " ", "。", " ", "、", " ", ",", " ")
 
@@ -78,15 +104,56 @@ func parseGuide(in guideInput) (guideFilters, error) {
 	f.Keyword = strings.TrimSpace(guidePhrases.Replace(q))
 	f.Keyword = strings.TrimSpace(strings.TrimPrefix(f.Keyword, "的"))
 	f.Keyword = strings.Join(strings.Fields(f.Keyword), " ")
+	// Only interpret a bare number as a budget for an exact known noun, e.g. 200鼠标.
+	// Never reinterpret sizes or model numbers in general free-text queries.
+	if len(budgets) == 0 {
+		if parts := leadingGuideBudget.FindStringSubmatch(f.Keyword); len(parts) == 3 && guideProductType(parts[2]) == parts[2] {
+			cost, err := cents(parts[1])
+			if err != nil {
+				return f, err
+			}
+			if f.MaxCents == 0 || cost < f.MaxCents {
+				f.MaxCents = cost
+			}
+			f.Keyword = parts[2]
+		}
+	}
+	if f.MaxCents > 0 || f.Category != "" || f.Cheapest {
+		switch f.Keyword {
+		case "商品", "一些商品", "东西", "产品", "所有商品", "全部商品", "有什么商品", "有什么", "都有哪些":
+			f.Keyword = ""
+		}
+	}
+	f.ProductType = guideProductType(f.Keyword)
 	if utf8.RuneCountInString(f.Keyword) > 100 || (f.Keyword == "" && f.Category == "" && f.MaxCents == 0 && !f.Cheapest) {
 		return f, invalid
 	}
 	return f, nil
 }
 
+func guideTypeAccessories(typ string) []string {
+	switch typ {
+	case "鼠标":
+		return []string{"鼠标垫", "鼠标贴", "鼠标脚贴"}
+	case "键盘":
+		return []string{"键盘膜"}
+	case "耳机":
+		return []string{"耳机盒"}
+	}
+	return nil
+}
+
 func guideSQL(f guideFilters) (string, []any) {
 	q := "SELECT " + fields + visible + " AND p.stock>0"
 	args := []any{}
+	if f.ProductType != "" {
+		q += " AND LOCATE(?,p.name)>0"
+		args = append(args, f.ProductType)
+		for _, accessory := range guideTypeAccessories(f.ProductType) {
+			q += " AND LOCATE(?,p.name)=0"
+			args = append(args, accessory)
+		}
+	}
 	for _, term := range strings.SplitN(f.Keyword, " ", 6) {
 		if term != "" {
 			q += " AND (LOCATE(?,p.name)>0 OR LOCATE(?,p.description)>0 OR LOCATE(?,p.category)>0)"
@@ -144,7 +211,7 @@ func (m *market) guide(r request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	if in.Semantic && !f.Cheapest && f.Keyword != "" && !likelyPrivateGuide.MatchString(f.Keyword) {
+	if in.Semantic && f.Keyword != "" && !likelyPrivateGuide.MatchString(in.Query) {
 		if out := m.semanticResults(r, f); len(out) > 0 {
 			return gin.H{"filters": f, "products": out, "mode": "semantic"}, nil
 		}
@@ -171,7 +238,7 @@ func (m *market) semanticResults(r request, f guideFilters) []product {
 		return nil
 	}
 	broad := f
-	broad.Keyword = ""
+	broad.Keyword = "" // keep ProductType, category, budget and stock authoritative in SQL
 	candidates, e := m.guideProducts(ctx, broad)
 	if e != nil || len(candidates) == 0 {
 		return nil
@@ -193,6 +260,9 @@ func (m *market) semanticResults(r request, f guideFilters) []product {
 		if now, ok := current[p.ID]; ok && s.pointSignature(now) == s.pointSignature(p) {
 			out = append(out, now)
 		}
+	}
+	if f.Cheapest {
+		sort.SliceStable(out, func(i, j int) bool { return out[i].Price < out[j].Price })
 	}
 	return out
 }
