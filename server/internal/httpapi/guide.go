@@ -33,14 +33,14 @@ var budgetToken = regexp.MustCompile(`(?i)(?:预算|不超过|最多|低于)?\s*
 
 // Types in this small catalog vocabulary are hard filters, not model suggestions.
 // Detect specific names before substrings (for example, 鼠标垫 before 鼠标).
-var guideTypes = regexp.MustCompile(`鼠标垫|鼠标贴|鼠标脚贴|鼠标|键盘膜|键盘|耳机盒|耳机|扩展坞|数据线|充电器|台灯|风扇|水壶|背包|登机箱|白板|内胆包|收纳盒|中性笔`)
+var guideTypes = regexp.MustCompile(`操作手册|使用手册|用户手册|部署手册|说明书|口袋书|操作指南|使用指南|指南针|手册|教程|指南|鼠标垫|鼠标贴|鼠标脚贴|鼠标|键盘膜|键盘|耳机盒|耳机|扩展坞|数据线|充电器|台灯|风扇|水壶|背包|登机箱|白板|内胆包|收纳盒|中性笔`)
 var leadingGuideBudget = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*(.+)$`)
 
 func guideProductType(keyword string) string {
 	types := guideTypes.FindAllString(keyword, -1)
 	for _, typ := range types {
 		if strings.HasSuffix(keyword, typ) {
-			return typ
+			return canonicalGuideType(typ)
 		}
 	}
 	if len(types) == 0 {
@@ -51,7 +51,34 @@ func guideProductType(keyword string) string {
 			return "" // Ambiguous intent: do not arbitrarily choose one type.
 		}
 	}
-	return types[0]
+	return canonicalGuideType(types[0])
+}
+
+func canonicalGuideType(typ string) string {
+	switch typ {
+	case "操作手册", "使用手册", "用户手册", "部署手册", "说明书", "口袋书", "操作指南", "使用指南", "手册", "教程", "指南":
+		return "手册"
+	}
+	return typ
+}
+
+// Keep a lexical anchor for unrecognized intent. Do not ask the vector index
+// to fill a result list from unrelated products when the query has no match.
+func guideCandidateFilters(f guideFilters) guideFilters {
+	switch f.ProductType {
+	case "":
+		return f
+	case "手册":
+		f.Keyword = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(guideTypes.ReplaceAllStringFunc(f.Keyword, func(term string) string {
+			if canonicalGuideType(term) == "手册" {
+				return ""
+			}
+			return term
+		})), "的"))
+	default:
+		f.Keyword = ""
+	}
+	return f
 }
 
 var moneyToken = regexp.MustCompile(`^[0-9]{1,7}(?:\.[0-9]{1,2})?$`)
@@ -139,6 +166,8 @@ func guideTypeAccessories(typ string) []string {
 		return []string{"键盘膜"}
 	case "耳机":
 		return []string{"耳机盒"}
+	case "手册":
+		return []string{"指南针"}
 	}
 	return nil
 }
@@ -147,8 +176,14 @@ func guideSQL(f guideFilters) (string, []any) {
 	q := "SELECT " + fields + visible + " AND p.stock>0"
 	args := []any{}
 	if f.ProductType != "" {
-		q += " AND LOCATE(?,p.name)>0"
-		args = append(args, f.ProductType)
+		names := []string{f.ProductType}
+		if f.ProductType == "手册" {
+			names = []string{"手册", "说明书", "口袋书", "指南", "教程"}
+		}
+		q += " AND (" + strings.TrimSuffix(strings.Repeat("LOCATE(?,p.name)>0 OR ", len(names)), " OR ") + ")"
+		for _, name := range names {
+			args = append(args, name)
+		}
 		for _, accessory := range guideTypeAccessories(f.ProductType) {
 			q += " AND LOCATE(?,p.name)=0"
 			args = append(args, accessory)
@@ -216,7 +251,11 @@ func (m *market) guide(r request) (any, error) {
 			return gin.H{"filters": f, "products": out, "mode": "semantic"}, nil
 		}
 	}
-	out, e := m.guideProducts(r.ctx, f)
+	rules := f
+	if f.ProductType == "手册" {
+		rules = guideCandidateFilters(f)
+	}
+	out, e := m.guideProducts(r.ctx, rules)
 	return gin.H{"filters": f, "products": out, "mode": "rules"}, e
 }
 
@@ -237,8 +276,7 @@ func (m *market) semanticResults(r request, f guideFilters) []product {
 	if e != nil || !allowed {
 		return nil
 	}
-	broad := f
-	broad.Keyword = "" // keep ProductType, category, budget and stock authoritative in SQL
+	broad := guideCandidateFilters(f)
 	candidates, e := m.guideProducts(ctx, broad)
 	if e != nil || len(candidates) == 0 {
 		return nil
