@@ -37,14 +37,20 @@ func guideURL(raw string, allowHTTP bool) bool {
 		u.User == nil && !u.ForceQuery && u.RawQuery == "" && !strings.Contains(raw, "#")
 }
 func semanticFromEnv() *semanticGuide {
-	if os.Getenv("GUIDE_AI_ENABLED") != "true" {
+	// Opting into Qdrant recall must not silently activate legacy vector-only
+	// rankings if the chat selector is disabled or misconfigured.
+	if os.Getenv("GUIDE_AI_ENABLED") != "true" || os.Getenv("GUIDE_IDENTIFY_QDRANT_ENABLED") == "true" {
 		return nil
 	}
+	return configuredGuideSemantic(os.Getenv("GUIDE_QDRANT_COLLECTION"))
+}
+
+func configuredGuideSemantic(collection string) *semanticGuide {
 	dim, e := strconv.Atoi(os.Getenv("GUIDE_EMBEDDING_DIMENSIONS"))
 	s := &semanticGuide{
 		provider: strings.TrimRight(os.Getenv("GUIDE_API_BASE"), "/"), embeddingKey: os.Getenv("GUIDE_API_KEY"),
 		model: os.Getenv("GUIDE_EMBEDDING_MODEL"), database: strings.TrimRight(os.Getenv("GUIDE_QDRANT_URL"), "/"),
-		vectorKey: os.Getenv("GUIDE_QDRANT_API_KEY"), collection: os.Getenv("GUIDE_QDRANT_COLLECTION"), dimensions: dim,
+		vectorKey: os.Getenv("GUIDE_QDRANT_API_KEY"), collection: collection, dimensions: dim,
 		client: &http.Client{Timeout: 2500 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		slots:  make(chan struct{}, 2),
 	}

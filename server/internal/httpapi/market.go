@@ -22,6 +22,7 @@ import (
 type market struct {
 	guideSemantic   *semanticGuide
 	guideIdentifier *guideIdentifier
+	guideRecall     *semanticGuide
 	db, admin       *sql.DB
 	cache           *redis.Client
 	loads           singleflight.Group

@@ -224,6 +224,7 @@ func guideIdentificationCandidates(hardEligible, lexical []product) []product {
 // selector in this lane; the vector-only legacy lane is never used on a failed chat call.
 func (m *market) guideIdentified(r request, p guidePlan, lexical []product) (any, error) {
 	s := m.guideIdentifier
+	source := "lexical"
 	fallback := func(refresh bool) (any, error) {
 		if refresh && len(lexical) > 0 {
 			current, e := m.guideProducts(r.ctx, p, guideProductIDs(lexical))
@@ -233,7 +234,7 @@ func (m *market) guideIdentified(r request, p guidePlan, lexical []product) (any
 			lexical = p.shortlist(current)
 		}
 		out, mode := guideResult(lexical, nil, p.Cheapest)
-		return gin.H{"filters": p.guideFilters, "products": out, "mode": mode, "ranking_source": "rules"}, nil
+		return gin.H{"filters": p.guideFilters, "products": out, "mode": mode, "ranking_source": "rules", "candidate_source": "lexical"}, nil
 	}
 	if s.endpoint == "" {
 		return fallback(false)
@@ -246,8 +247,13 @@ func (m *market) guideIdentified(r request, p guidePlan, lexical []product) (any
 	if e != nil {
 		return nil, e
 	}
-	cards, safe := identifySafeCards(guideIdentificationCandidates(candidates, lexical))
-	if len(cards) == 0 {
+	recall := m.guideRecall != nil && len(candidates) > guideIdentifyLimit
+	if !recall && len(candidates) <= guideIdentifyLimit {
+		source = "catalog"
+	}
+	pool := guideIdentificationCandidates(candidates, lexical)
+	cards, safe := identifySafeCards(pool)
+	if len(cards) == 0 && !recall {
 		return fallback(false)
 	}
 	select {
@@ -256,16 +262,41 @@ func (m *market) guideIdentified(r request, p guidePlan, lexical []product) (any
 	default:
 		return fallback(false)
 	}
-	window := guideModelWindow(time.Now(), r.ctx)
-	if window <= 0 {
-		return fallback(false)
-	}
-	ctx, cancel := context.WithTimeout(r.ctx, window)
-	defer cancel()
-	allowed, e := m.cache.SetNX(ctx, fmt.Sprintf("mall:guide:semantic:%d", r.actor.ID), 1, 10*time.Second).Result()
+	limiter, stopLimiter := context.WithTimeout(r.ctx, 400*time.Millisecond)
+	allowed, e := m.cache.SetNX(limiter, fmt.Sprintf("mall:guide:semantic:%d", r.actor.ID), 1, 10*time.Second).Result()
+	stopLimiter()
 	if e != nil || !allowed {
 		return fallback(true)
 	}
+	if recall && guideModelWindow(time.Now(), r.ctx) > guideRecallTimeout {
+		queryCtx, stopQuery := context.WithTimeout(r.ctx, guideRecallTimeout)
+		hits, err := m.guideRecall.recall(queryCtx, p.Keyword)
+		stopQuery()
+		if err == nil && len(hits) > 0 {
+			ids := []int64{}
+			for _, hit := range hits {
+				if hit.ID > 0 {
+					ids = append(ids, hit.ID)
+				}
+			}
+			if len(ids) > 0 {
+				fresh, e := m.guideProducts(r.ctx, scope, ids)
+				if e != nil {
+					return nil, e
+				}
+				if vector := m.guideRecall.validateRecall(hits, fresh); len(vector) > 0 {
+					source = "qdrant+lexical"
+					cards, safe = identifySafeCards(mergeGuideRecall(pool, vector))
+				}
+			}
+		}
+	}
+	window := guideModelWindow(time.Now(), r.ctx)
+	if window <= 0 || len(cards) == 0 {
+		return fallback(true)
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, window)
+	defer cancel()
 	picks, e := s.identify(ctx, p.Keyword, cards, safe)
 	cancel() // The model's deadline must not cancel authoritative rehydration.
 	if e != nil {
@@ -279,5 +310,5 @@ func (m *market) guideIdentified(r request, p guidePlan, lexical []product) (any
 		}
 		out = freshGuidePicks(picks, current, p.Cheapest)
 	}
-	return gin.H{"filters": p.guideFilters, "products": out, "mode": "semantic", "ranking_source": "ai"}, nil
+	return gin.H{"filters": p.guideFilters, "products": out, "mode": "semantic", "ranking_source": "ai", "candidate_source": source}, nil
 }

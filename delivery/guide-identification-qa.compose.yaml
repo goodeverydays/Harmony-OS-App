@@ -14,6 +14,13 @@ services:
       GUIDE_IDENTIFY_API_BASE: https://model:9443/v1
       GUIDE_IDENTIFY_API_KEY: isolated-chat-fixture
       GUIDE_IDENTIFY_MODEL: catalog-selector-fixture
+      GUIDE_IDENTIFY_QDRANT_ENABLED: ${GUIDE_QA_RECALL_ENABLED:-false}
+      GUIDE_IDENTIFY_QDRANT_COLLECTION: ${GUIDE_QA_QDRANT_COLLECTION:-guide_recall_fixture}
+      GUIDE_API_BASE: https://model:9443/v1
+      GUIDE_API_KEY: isolated-embedding-fixture
+      GUIDE_EMBEDDING_MODEL: catalog-vector-fixture
+      GUIDE_EMBEDDING_DIMENSIONS: "32"
+      GUIDE_QDRANT_URL: http://qdrant:6333
       SMTP_TEST_ONLY: "true"
       SSL_CERT_FILE: /fixture-cert.pem
     volumes:
@@ -34,3 +41,13 @@ services:
       - ./delivery/guide-identification-fixture-model.py:/model.py:ro
       - ${GUIDE_QA_DIR:?isolated test directory required}/fixture-cert.pem:/fixture-cert.pem:ro
       - ${GUIDE_QA_DIR:?isolated test directory required}/fixture-key.pem:/fixture-key.pem:ro
+  qdrant:
+    profiles: [recall]
+    image: qdrant/qdrant:v1.20.3
+    networks: [private, local]
+    ports: ["127.0.0.1:28233:6333"]
+    volumes:
+      - fixture_vectors:/qdrant/storage
+
+volumes:
+  fixture_vectors:

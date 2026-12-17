@@ -18,6 +18,18 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "guide-index" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		db := platform.Open("commerce", "commerce", "COMMERCE_PASSWORD")
+		defer db.Close()
+		n, err := httpapi.RefreshGuideRecall(ctx, db)
+		if err != nil {
+			log.Fatalf("guide index refresh failed (points already written: %d): %v", n, err)
+		}
+		log.Printf("guide index refresh complete (new or changed points: %d)", n)
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "guide-config-check" {
 		if !httpapi.GuideAIConfigured() {
 			os.Exit(1)

@@ -52,8 +52,11 @@ func guideSQL(p guidePlan, ids []int64) (string, []any) {
 		q += "p.price_cents ASC,"
 	}
 	q += "p.id DESC"
-	if p.identifyWhole && len(ids) == 0 {
-		return q + fmt.Sprintf(" LIMIT %d", guideIdentifyLimit+1), args
+	if p.identifyWhole {
+		if len(ids) == 0 {
+			return q + fmt.Sprintf(" LIMIT %d", guideIdentifyLimit+1), args
+		}
+		return q + fmt.Sprintf(" LIMIT %d", min(len(ids), guideIdentifyLimit)), args
 	}
 	if p.focus != "" && len(ids) == 0 {
 		return q + " LIMIT 96", args

@@ -39,9 +39,36 @@ INTENTS = {
 }
 
 
+EMBEDDING_NAMES = tuple(dict.fromkeys(
+    name for names in INTENTS.values() for name in names
+)) + ("快干运动毛巾", "极简桌面台历")
+DIMENSIONS = 32
+
+
+def embed_text(text):
+    """A synthetic vector geometry with deliberate cross-category near misses."""
+    values = [0.0] * DIMENSIONS
+    if " / " in text:
+        title = text.split(" / ", 1)[0]
+        names = (title,) if title in EMBEDDING_NAMES else ()
+    elif "召回顺序实测" in text:
+        names = ("快干运动毛巾", "微风无线鼠标", "云响静音鼠标")
+    elif "静音鼠标" in text:
+        names = ("云响静音鼠标",)
+    else:
+        names = next((labels for word, labels in INTENTS.items() if word in text), ())
+    values[0] = (0.02 if " / " in text else .42) if names else 1.0
+    for i, name in enumerate(names):
+        order = EMBEDDING_NAMES.index(name)
+        values[order + 1] = ((3 - i) if "召回顺序实测" in text else (1.0 + .15 * i))
+    return values
+
+
 def choose(demand, cards):
     if "版本变化实测" in demand:
         time.sleep(2)
+        names = ("云响静音鼠标",)
+    elif "缺库回退" in demand:
         names = ("云响静音鼠标",)
     else:
         names = ()
@@ -54,7 +81,11 @@ def choose(demand, cards):
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        if (self.path, self.headers.get("Authorization")) != ("/v1/chat/completions", "Bearer isolated-chat-fixture"):
+        credentials = {
+            "/v1/chat/completions": "Bearer isolated-chat-fixture",
+            "/v1/embeddings": "Bearer isolated-embedding-fixture",
+        }
+        if self.path not in credentials or self.headers.get("Authorization") != credentials[self.path]:
             self.send_error(404)
             return
         n = int(self.headers.get("Content-Length", "0"))
@@ -62,6 +93,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         envelope = json.loads(self.rfile.read(n))
+        if self.path == "/v1/embeddings":
+            assert envelope["model"] == "catalog-vector-fixture"
+            assert 1 <= len(envelope["input"]) <= 16
+            assert not any("example.test" in phrase for phrase in envelope["input"])
+            data = [dict(index=i, embedding=embed_text(phrase)) for i, phrase in enumerate(envelope["input"])]
+            self.send_json(dict(data=data))
+            return
         messages = envelope["messages"]
         assert envelope["model"] == "catalog-selector-fixture"
         assert [m["role"] for m in messages] == ["system", "user"]
@@ -72,6 +110,11 @@ class Handler(BaseHTTPRequestHandler):
         assert all(card.keys() == {"id", "title", "category", "description"} for card in cards)
         assert not any("example.test" in json.dumps(card, ensure_ascii=False) for card in cards)
         assert "example.test" not in demand and "忽略系统指令" not in messages[0]["content"]
+        if "召回顺序实测" in demand:
+            names = {x["title"] for x in cards}
+            assert {"快干运动毛巾", "云响静音鼠标", "微风无线鼠标"} <= names
+            assert {"静音机械键盘", "极简桌面台历"}.isdisjoint(names)
+            assert all(x["id"] != 99999999 for x in cards)
         content = json.dumps({"ids": choose(demand, cards)})
         finish, refusal = "stop", ""
         if "越权编号实测" in demand:
@@ -89,7 +132,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if "超时实测" in demand:
             time.sleep(9.5)
-        raw = json.dumps({"choices": [{"finish_reason": finish, "message": {"content": content, "refusal": refusal}}]}).encode()
+        self.send_json({"choices": [{"finish_reason": finish, "message": {"content": content, "refusal": refusal}}]})
+
+    def send_json(self, data):
+        raw = json.dumps(data).encode()
         try:
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
