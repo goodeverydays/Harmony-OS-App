@@ -3,8 +3,7 @@
 Keep the existing loopback gateway on 18443 for invitation-based administrator provisioning and private tests.
 Publish only a separate HTTPS edge on TCP 19443. Leave existing 80/443 and all
 database, cache, message, mail and model ports alone. This is a synthetic-data
-pilot; payment and shipment remain simulated. All existing roles may authenticate on the public edge. Administrative APIs require an admin JWT. Administrator signup remains private. The public guide uses rules
-only; the private guide retains semantic mode.
+pilot; payment and shipment remain simulated. All existing roles may authenticate on the public edge. Administrative APIs require an admin JWT. Administrator signup remains private. A new public edge starts with rules; the existing pilot can opt into semantic mode below.
 
 ## Cloud host setup
 
@@ -47,7 +46,7 @@ In an isolated build copy edit `app/entry/src/main/ets/online/BackendConfig.ets`
 - Set `BACKEND_ORIGIN` to `https://<public-ip>:19443`, with no path.
 - For a system-trusted chain leave `BACKEND_CA_PEM` empty. For this private
   pilot, embed only the verified public CA PEM certificate, never the private key.
-- Set `BACKEND_SEMANTIC_ENABLED` to `false` for the public build.
+- Set `BACKEND_SEMANTIC_ENABLED` to `true` to expose the opt-in checkbox in the public client.
 
 Build the debug HAP, verify the SHA-256 and test on an emulator using another
 network without SSH/HDC reverse forwarding. Check buyer login, catalog,
@@ -66,3 +65,29 @@ items are skipped; conflicts are never overwritten. Existing non-fixture
 listings and orders are untouched.
 
 Existing pilot: from the server repository root, run ash delivery/update-public-admin.sh delivery/public-edge.conf <public-ip>. It reloads only the public nginx edge and rolls back on failed validation.
+
+## Public semantic guide trial
+
+The public client exposes an opt-in semantic matching checkbox. The buyer
+must be signed in. Do not enter personal information. Keep **lowest price
+first** off to test semantic ranking; budget, category, published status,
+and stock still constrain results. Rules are used if semantic matching is
+unavailable. The guide sends a search phrase and, when indexing, catalog
+content to the configured embedding service. It does not send account
+credentials or order data.
+
+For the existing pilot run the following from the deployed server checkout:
+
+```bash
+bash delivery/switch-public-guide.sh enable
+```
+
+The script changes only the guide location on the existing HTTPS edge. It
+retains the IP and global limits (4/minute per IP, 20/minute overall, with
+small bursts), keeps the current CA, and checks catalog and unauthenticated
+access. It does not expose any service ports. Test one public buyer request
+with semantic matching selected and verify that the response says semantic
+matching. The unauthenticated smoke check alone does not verify model or
+Qdrant success. Monitor provider usage during the test. End the trial with
+`bash delivery/switch-public-guide.sh disable`; the same client then falls
+back to rules and no API restart is required.
