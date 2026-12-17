@@ -34,7 +34,7 @@ type semanticGuide struct {
 func guideURL(raw string, allowHTTP bool) bool {
 	u, e := url.Parse(raw)
 	return e == nil && u.Hostname() != "" && (u.Scheme == "https" || (allowHTTP && u.Scheme == "http")) &&
-		u.User == nil && u.RawQuery == "" && u.Fragment == ""
+		u.User == nil && !u.ForceQuery && u.RawQuery == "" && !strings.Contains(raw, "#")
 }
 func semanticFromEnv() *semanticGuide {
 	if os.Getenv("GUIDE_AI_ENABLED") != "true" {

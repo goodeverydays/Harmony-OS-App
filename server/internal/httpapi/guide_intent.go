@@ -25,7 +25,7 @@ type guideFilters struct {
 }
 
 // A plan separates hard conditions from preferences. No product names, category
-// IDs or presumed synonyms are encoded here. Our model is an embedder, not a
+// IDs or presumed synonyms are encoded here. Model suggestions are not a
 // trusted interpreter of negative, price or inventory constraints.
 type guidePlan struct {
 	guideFilters

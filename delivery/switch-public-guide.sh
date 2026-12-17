@@ -14,8 +14,12 @@ flock -n 9 || { echo 'Another guide switch is in progress.' >&2; exit 1; }
 [[ "$(d inspect -f '{{.State.Running}}' mall-public-edge)" == true ]]
 if [[ "$mode" == enable ]]; then
   [[ "$(d inspect -f '{{.State.Health.Status}}' mall-e-staging-api-1)" == healthy ]]
-  d inspect -f '{{range .Config.Env}}{{if eq . "GUIDE_AI_ENABLED=true"}}enabled{{end}}{{end}}' mall-e-staging-api-1 | grep -qx enabled ||
-    { echo 'Semantic guide is not enabled on the staging API; no changes made.' >&2; exit 1; }
+  # Check the selected mode using the deployed binary's real validators.
+  # This is read-only and neither prints keys nor calls the provider.
+  if ! d exec mall-e-staging-api-1 /api guide-config-check; then
+    echo 'Deploy an API with a valid guide model configuration before switching the guide route; no changes made.' >&2
+    exit 1
+  fi
 else
   [[ "$(d inspect -f '{{.State.Running}}' mall-public-rules)" == true ]]
 fi

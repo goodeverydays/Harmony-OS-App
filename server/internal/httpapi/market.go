@@ -63,8 +63,12 @@ func validText(s string, max int) bool {
 }
 
 func endpoint(handler func(request) (any, error)) gin.HandlerFunc {
+	return endpointWithin(handler, 5*time.Second)
+}
+
+func endpointWithin(handler func(request) (any, error), timeout time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
 		defer cancel()
 		r := request{Context: c, ctx: ctx}
 		if value, ok := c.Get("identity"); ok {
@@ -154,7 +158,7 @@ func (m *market) routes(v *gin.RouterGroup, a api) {
 	seller.POST("/:id/list", endpoint(m.transition("listed")))
 	seller.POST("/:id/unlist", endpoint(m.transition("offline")))
 	buyer := v.Group("/buyer", a.require("buyer"))
-	buyer.POST("/guide", endpoint(m.guide))
+	buyer.POST("/guide", m.guideEndpoint())
 	m.cartRoutes(buyer)
 	m.engagementRoutes(buyer)
 	buyer.POST("/order-requests", endpoint(m.enqueue))

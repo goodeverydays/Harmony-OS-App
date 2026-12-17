@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestIdentifyAllowedIDsOnly(t *testing.T) {
 	safe := map[int64]product{9: {ID: 9}, 2: {ID: 2}}
-	for _, raw := range []string{`{"ids":[3]}`, `{"ids":[9,9]}`, `{"ids":["9"]}`, `{"ids":null}`, `{"extra":"ignore","ids":[9]}`, `{"ids":[9]}{}`, `{}`} {
+	for _, raw := range []string{`{"ids":[3]}`, `{"ids":[9,9]}`, `{"ids":["9"]}`, `{"ids":null}`, `{"extra":"ignore","ids":[9]}`, `{"ids":[9]}{}`, `{}`,
+		`{"ids":[3],"ids":[9]}`, `{"IDS":[9]}`} {
 		if _, e := decodeGuidePicks(raw, safe); e == nil {
 			t.Fatalf("accepted %s", raw)
 		}
@@ -96,5 +98,86 @@ func TestIdentifyRehydrateAndScope(t *testing.T) {
 	q, args := guideSQL(p, []int64{1})
 	if !strings.Contains(q, "p.id IN (?)") || len(args) != 9 || args[5] != int64(1) {
 		t.Fatalf("missing scoped ID recheck: %s %+v", q, args)
+	}
+}
+
+func TestIdentifyModelCanSeeSynonymsOutsideLexicalCandidates(t *testing.T) {
+	p, err := parseGuide(guideInput{Query: "书包 上学，100 元以内，不要真皮", Category: "箱包", Semantic: true})
+	if err != nil || !p.semantic || p.MaxCents != 10000 || len(p.required) != 1 {
+		t.Fatalf("plan: %+v, %v", p, err)
+	}
+	scope := guideIdentificationScope(p)
+	sql, args := guideSQL(scope, nil)
+	if len(args) != 5 || args[0] != "箱包" || args[1] != int64(10000) || args[2] != "真皮" ||
+		!strings.Contains(sql, "LIMIT 49") || !strings.Contains(sql, "p.stock>0") ||
+		!strings.Contains(sql, "s.status='active'") || !strings.Contains(sql, "p.status='listed'") ||
+		strings.Contains(sql, "LOCATE(?,LOWER(p.name))>0") {
+		t.Fatalf("scope used lexical hints as hard conditions or failed hard checks: %s %+v", sql, args)
+	}
+	lexical := []product{{ID: 1, Name: "上学书包"}}
+	eligible := []product{lexical[0], {ID: 2, Name: "帆布双肩包"}}
+	for _, matches := range [][]product{nil, lexical} {
+		got := guideIdentificationCandidates(eligible, matches)
+		if len(got) != 2 || got[1].ID != 2 {
+			t.Fatalf("lost a hard-eligible synonym: %+v", got)
+		}
+	}
+	if got := guideIdentificationCandidates(make([]product, 48), lexical); len(got) != 48 {
+		t.Fatal("a complete 48-product pool should go to the model")
+	}
+	if got := guideIdentificationCandidates(make([]product, 49), lexical); len(got) != 1 || got[0].ID != 1 {
+		t.Fatalf("the arbitrary prefix of a large pool must not be sent: %+v", got)
+	}
+}
+
+func TestGuideModelWindowReservesFreshQueryTime(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct{ total, want time.Duration }{
+		{12 * time.Second, 8 * time.Second},
+		{4 * time.Second, 2500 * time.Millisecond},
+		{time.Second, -500 * time.Millisecond},
+	} {
+		ctx, cancel := context.WithDeadline(context.Background(), now.Add(c.total))
+		got := guideModelWindow(now, ctx)
+		cancel()
+		if got != c.want {
+			t.Fatalf("total %s: got %s, want %s", c.total, got, c.want)
+		}
+	}
+}
+
+func TestGuideAIConfiguredMatchesSelectedMode(t *testing.T) {
+	t.Setenv("GUIDE_AI_ENABLED", "false")
+	t.Setenv("GUIDE_IDENTIFY_ENABLED", "false")
+	if GuideAIConfigured() {
+		t.Fatal("guide is opt-in")
+	}
+	t.Setenv("GUIDE_IDENTIFY_ENABLED", "true")
+	t.Setenv("GUIDE_IDENTIFY_MODEL", "synthetic-chat")
+	t.Setenv("GUIDE_IDENTIFY_API_KEY", "synthetic-only")
+	t.Setenv("GUIDE_IDENTIFY_API_BASE", "https://chat.example.test/v1/")
+	if !GuideAIConfigured() {
+		t.Fatal("chat-only configuration should not require vector credentials")
+	}
+	for _, bad := range []string{"http://chat.example.test/v1", "https://chat.example.test/v1?", "https://chat.example.test/v1#"} {
+		t.Setenv("GUIDE_IDENTIFY_API_BASE", bad)
+		if GuideAIConfigured() {
+			t.Fatalf("bad URL passed config check: %s", bad)
+		}
+	}
+	t.Setenv("GUIDE_AI_ENABLED", "true")
+	t.Setenv("GUIDE_API_BASE", "https://embedding.example.test/v1")
+	t.Setenv("GUIDE_API_KEY", "synthetic-vector")
+	t.Setenv("GUIDE_EMBEDDING_MODEL", "synthetic-embedding")
+	t.Setenv("GUIDE_EMBEDDING_DIMENSIONS", "8")
+	t.Setenv("GUIDE_QDRANT_URL", "http://qdrant:6333")
+	t.Setenv("GUIDE_QDRANT_API_KEY", "")
+	t.Setenv("GUIDE_QDRANT_COLLECTION", "synthetic_acceptance")
+	if GuideAIConfigured() {
+		t.Fatal("malconfigured selected chat mode must not pass using legacy keys")
+	}
+	t.Setenv("GUIDE_IDENTIFY_ENABLED", "false")
+	if !GuideAIConfigured() {
+		t.Fatal("valid legacy mode should still be accepted")
 	}
 }

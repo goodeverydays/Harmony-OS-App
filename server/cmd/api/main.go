@@ -18,6 +18,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "guide-config-check" {
+		if !httpapi.GuideAIConfigured() {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "probe" {
 		client := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{}}
 		response, err := client.Get("http://127.0.0.1:8080/readyz")
