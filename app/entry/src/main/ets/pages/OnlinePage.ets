@@ -17,8 +17,8 @@ struct OnlinePage {
   @State password: string = ''
   @State code: string = ''
   @State invite: string = ''
-  private roles: string[] = ['buyer', 'seller']
-  private names: string[] = ['买家', '卖家']
+  private roles: string[] = ['buyer', 'seller', 'admin']
+  private names: string[] = ['买家', '卖家', '管理员']
   private buyerTabs: string[] = ['逛逛', '购物车', '地址', '订单']
   private sellerTabs: string[] = ['商品', '订单']
   private scroller: Scroller = new Scroller()
@@ -33,6 +33,7 @@ struct OnlinePage {
     this.forget()
     this.email = ''
     this.role = role
+    if (role === 'admin') { this.signup = false }
     this.ui.notice = ''
   }
 
@@ -97,12 +98,14 @@ struct OnlinePage {
       }
       Button(this.signup ? '完成注册' : '登录').width('100%').height(48).backgroundColor(teal)
         .onClick(() => this.submit())
-      Button(this.signup ? '已有账号，去登录' : '创建账号').width('100%').fontColor(teal)
-        .backgroundColor(Color.Transparent).onClick(() => {
-          this.forget()
-          this.ui.notice = ''
-          this.signup = !this.signup
-        })
+      if (this.role !== 'admin') {
+        Button(this.signup ? '已有账号，去登录' : '创建账号').width('100%').fontColor(teal)
+          .backgroundColor(Color.Transparent).onClick(() => {
+            this.forget()
+            this.ui.notice = ''
+            this.signup = !this.signup
+          })
+      }
     }.padding(18).borderRadius(22).width('100%').alignItems(HorizontalAlign.Start).backgroundColor(Color.White)
   }
 

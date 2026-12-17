@@ -1,10 +1,9 @@
 # Public-IP simulator pilot
 
-Keep the existing loopback gateway on 18443 for administrators and private tests.
+Keep the existing loopback gateway on 18443 for invitation-based administrator provisioning and private tests.
 Publish only a separate HTTPS edge on TCP 19443. Leave existing 80/443 and all
 database, cache, message, mail and model ports alone. This is a synthetic-data
-pilot; payment and shipment remain simulated. Public buyers and sellers may
-authenticate, but public admin routes return 404. The public guide uses rules
+pilot; payment and shipment remain simulated. All existing roles may authenticate on the public edge. Administrative APIs require an admin JWT. Administrator signup remains private. The public guide uses rules
 only; the private guide retains semantic mode.
 
 ## Cloud host setup
@@ -38,7 +37,7 @@ to `mall-e-staging_private`. Run `nginx -t` in an equivalent setup after DNS
 aliases exist. Do not grant privileged mode or mount the Docker socket. The
 edge limits request rate and size and does not log request bodies. Before
 opening ECS ingress, verify with the configured certificate and the intended
-host name or IP: products 200, admin login 404, and non-API paths 404.
+host name or IP: products 200, admin API without login 401, admin signup 404, and non-API paths 404.
 Then allow TCP 19443 only; do not modify SSH or existing services.
 
 ## Portable app build
@@ -52,7 +51,7 @@ In an isolated build copy edit `app/entry/src/main/ets/online/BackendConfig.ets`
 
 Build the debug HAP, verify the SHA-256 and test on an emulator using another
 network without SSH/HDC reverse forwarding. Check buyer login, catalog,
-rules-only guide and checkout. Check the admin path still returns 404. Rebuild
+rules-only guide and checkout. Check that admin operations require a valid administrator JWT and admin signup still returns 404. Rebuild
 before a bundled certificate expires. This is not a web-browser trust change.
 The public-pilot branch includes only its public CA certificate so a second computer can build without SSH. Never commit its private key, signing files, tokens or passwords.
 
@@ -65,3 +64,5 @@ gateway's public certificate. Credentials are entered locally. The script
 checks the account and prompts before changing anything. Identical listed
 items are skipped; conflicts are never overwritten. Existing non-fixture
 listings and orders are untouched.
+
+Existing pilot: from the server repository root, run ash delivery/update-public-admin.sh delivery/public-edge.conf <public-ip>. It reloads only the public nginx edge and rolls back on failed validation.

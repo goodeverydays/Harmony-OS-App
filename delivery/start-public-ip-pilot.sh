@@ -86,11 +86,11 @@ check(){
 for i in {1..10}; do
   code=$(check /api/v1/products) || true; [[ "$code" == 200 ]] && break; sleep 1
 done
-[[ "$code" == 200 && $(check /api/v1/admin/orders/3) == 404 && \
-   $(check /api/v1/auth/admin/login) == 404 && $(check /) == 404 ]]
+[[ "$code" == 200 && $(check /api/v1/admin/orders/3) == 401 && \
+   $(check /api/v1/admin/me) == 401 && $(check /api/v1/auth/admin/register) == 404 && $(check /) == 404 ]]
 d update --restart unless-stopped "$edge" "$rules" >/dev/null
 trap - EXIT
-echo "HTTPS=$ip:$port; CATALOG_200; ADMIN_404"
+echo "HTTPS=$ip:$port; CATALOG_200; ADMIN_AUTH_REQUIRED_401; ADMIN_SIGNUP_PRIVATE_404"
 openssl x509 -in "$ca/ca.pem" -noout -fingerprint -sha256
 openssl x509 -in "$ca/server.pem" -noout -enddate
 echo "Share only $ca/ca.pem with the app build maintainer; never share key.pem."
