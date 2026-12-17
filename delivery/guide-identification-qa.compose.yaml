@@ -1,0 +1,36 @@
+# Isolated test-only overlay. Apply after compose.yaml. Never use on a pilot.
+services:
+  api:
+    image: mall-guide-identify-matrix:local
+    healthcheck:
+      test: ["CMD", "/api", "probe"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    ports: !override ["127.0.0.1:28280:8080"]
+    environment:
+      GUIDE_AI_ENABLED: "false"
+      GUIDE_IDENTIFY_ENABLED: ${GUIDE_QA_CHAT_ENABLED:-true}
+      GUIDE_IDENTIFY_API_BASE: https://model:9443/v1
+      GUIDE_IDENTIFY_API_KEY: isolated-chat-fixture
+      GUIDE_IDENTIFY_MODEL: catalog-selector-fixture
+      SMTP_TEST_ONLY: "true"
+      SSL_CERT_FILE: /fixture-cert.pem
+    volumes:
+      - ${GUIDE_QA_DIR:?isolated test directory required}/fixture-cert.pem:/fixture-cert.pem:ro
+  mailpit:
+    ports: !override ["127.0.0.1:28225:8025"]
+  model:
+    image: python:3.13-slim-bookworm
+    user: "65532:65532"
+    networks: [private]
+    entrypoint: ["python", "-B", "/model.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9443), 2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - ./delivery/guide-identification-fixture-model.py:/model.py:ro
+      - ${GUIDE_QA_DIR:?isolated test directory required}/fixture-cert.pem:/fixture-cert.pem:ro
+      - ${GUIDE_QA_DIR:?isolated test directory required}/fixture-key.pem:/fixture-key.pem:ro
