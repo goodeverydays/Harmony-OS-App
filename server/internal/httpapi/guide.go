@@ -34,11 +34,15 @@ func guideSQL(p guidePlan, ids []int64) (string, []any) {
 			args = append(args, id)
 		}
 	}
+	terms := p.required
 	if p.focus != "" {
-		for _, term := range append([]string{p.probe()}, p.required...) {
-			q += " AND (LOCATE(?,LOWER(p.name))>0 OR LOCATE(?,LOWER(p.description))>0 OR LOCATE(?,LOWER(p.category))>0)"
-			args = append(args, term, term, term)
-		}
+		terms = append([]string{p.probe()}, terms...)
+	}
+	for _, term := range terms {
+		q += " AND (LOCATE(?,LOWER(p.name))>0 OR LOCATE(?,LOWER(p.description))>0 OR LOCATE(?,LOWER(p.category))>0)"
+		args = append(args, term, term, term)
+	}
+	if p.focus != "" {
 		q += " ORDER BY (RIGHT(LOWER(p.name),CHAR_LENGTH(?))=?) DESC, (LOCATE(?,LOWER(p.name))>0) DESC, "
 		args = append(args, p.focus, p.focus, p.focus)
 	} else {
@@ -48,6 +52,9 @@ func guideSQL(p guidePlan, ids []int64) (string, []any) {
 		q += "p.price_cents ASC,"
 	}
 	q += "p.id DESC"
+	if p.identifyWhole && len(ids) == 0 {
+		return q + fmt.Sprintf(" LIMIT %d", guideIdentifyLimit+1), args
+	}
 	if p.focus != "" && len(ids) == 0 {
 		return q + " LIMIT 96", args
 	}
@@ -92,6 +99,9 @@ func (m *market) guide(r request) (any, error) {
 		return nil, e
 	}
 	items := p.shortlist(rows)
+	if p.semantic && m.guideIdentifier != nil {
+		return m.guideIdentified(r, p, items)
+	}
 	var ranked []product
 	if p.semantic && len(items) > 0 && m.guideSemantic != nil {
 		ranked = m.semanticResults(r, p.Keyword, items)

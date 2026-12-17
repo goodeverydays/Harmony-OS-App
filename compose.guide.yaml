@@ -4,6 +4,10 @@ services:
   api:
     networks: !override [private, local]
     environment:
+      GUIDE_IDENTIFY_ENABLED: ${GUIDE_IDENTIFY_ENABLED:-false}
+      GUIDE_IDENTIFY_API_BASE: ${GUIDE_IDENTIFY_API_BASE:-}
+      GUIDE_IDENTIFY_API_KEY: ${GUIDE_IDENTIFY_API_KEY:-}
+      GUIDE_IDENTIFY_MODEL: ${GUIDE_IDENTIFY_MODEL:-}
       GUIDE_AI_ENABLED: ${GUIDE_AI_ENABLED:-false}
       GUIDE_API_BASE: ${GUIDE_API_BASE:-}
       GUIDE_API_KEY: ${GUIDE_API_KEY:-}

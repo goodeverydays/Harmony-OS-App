@@ -20,11 +20,12 @@ import (
 )
 
 type market struct {
-	guideSemantic *semanticGuide
-	db, admin     *sql.DB
-	cache         *redis.Client
-	loads         singleflight.Group
-	readers       chan struct{}
+	guideSemantic   *semanticGuide
+	guideIdentifier *guideIdentifier
+	db, admin       *sql.DB
+	cache           *redis.Client
+	loads           singleflight.Group
+	readers         chan struct{}
 }
 
 type request struct {

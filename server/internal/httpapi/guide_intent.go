@@ -29,11 +29,12 @@ type guideFilters struct {
 // trusted interpreter of negative, price or inventory constraints.
 type guidePlan struct {
 	guideFilters
-	focus    string
-	required []string
-	excluded []string
-	scene    string
-	semantic bool
+	focus         string
+	required      []string
+	excluded      []string
+	scene         string
+	semantic      bool
+	identifyWhole bool
 }
 
 const amount = `-?[0-9]+(?:\.[0-9]+)?`
