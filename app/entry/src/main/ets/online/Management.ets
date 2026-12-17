@@ -109,6 +109,7 @@ class StoreSummary {
 class Projection {
   id: number = 0
   status: string = ''
+  email: string = ''
   masked_email: string = ''
   seller_id: number = 0
   buyer_id: number = 0
@@ -140,7 +141,14 @@ export struct AdminDesk {
   query(): void {
     this.reset()
     this.ui.run(async () => {
-      this.summary = await this.ui.api.summary(this.kind, positive(this.numberText)) as Projection
+      const kind = this.kind
+      const query = this.numberText.trim()
+      const result = ['buyer', 'seller'].includes(kind) && query.includes('@')
+        ? await this.ui.api.accountByEmail(kind, query)
+        : await this.ui.api.summary(kind, positive(query))
+      if (this.kind === kind && this.numberText.trim() === query) {
+        this.summary = result as Projection
+      }
     })
   }
 
@@ -174,7 +182,8 @@ export struct AdminDesk {
         })
       }
       Row({ space: 8 }) {
-        TextInput({ text: this.numberText, placeholder: '输入准确编号' }).type(InputType.Number)
+        TextInput({ text: this.numberText, placeholder: ['buyer', 'seller'].includes(this.kind) ? '输入编号或完整邮箱' : '输入准确编号' })
+          .type(['buyer', 'seller'].includes(this.kind) ? InputType.Normal : InputType.Number).maxLength(254)
           .onChange((v: string) => { this.reset(); this.numberText = v }).layoutWeight(1)
         Action({ label: '查询', execute: () => this.query() })
       }
@@ -190,7 +199,7 @@ export struct AdminDesk {
           Text('店铺 ' + this.summary.seller_id + '   ·   ' + price(this.summary.price_cents) +
             '   ·   库存 ' + this.summary.stock).fontColor(ink)
         } else {
-          Text(this.summary.masked_email).fontColor(muted)
+          Text(this.summary.email || this.summary.masked_email).fontColor(muted)
         }
         if (this.kind !== 'order' && this.summary.status !== 'blocked') {
           TextArea({ text: this.reason, placeholder: '操作原因（必填，勿含联系方式）' })

@@ -2,6 +2,8 @@ import { Client, ApiError } from './Client'
 import { GuideQuery, GuideResult } from './Models'
 import { Address, Cart, CartLine, Listing, Order, Parcel, Product, ProductNotes, Purchase, Quote, Receipt, Summary, Trail } from './Models'
 
+interface ReviewEmailRequest { email: string }
+
 interface Created { id: number }
 interface Purchased { order_id: number }
 interface AddressForm {
@@ -157,6 +159,15 @@ export class Shop extends Client {
 
   summary(kind: string, id: number): Promise<Object> {
     return this.request<Object>('GET', this.target(kind, id))
+  }
+
+  accountByEmail(kind: string, email: string): Promise<Object> {
+    const value = email.trim()
+    if (!['buyer', 'seller'].includes(kind) || !value.includes('@')) {
+      throw new ApiError(0, 'input')
+    }
+    const body: ReviewEmailRequest = { email: value }
+    return this.request<Object>('POST', '/admin/accounts/' + kind + '/lookup', JSON.stringify(body))
   }
 
   moderate(kind: string, id: number, action: string, reason: string): Promise<void> {

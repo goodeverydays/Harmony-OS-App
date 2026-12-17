@@ -57,7 +57,7 @@ CREATE TRIGGER IF NOT EXISTS enqueue_ban AFTER UPDATE ON users
 FOR EACH ROW INSERT INTO outbox(user_id,event_type)
  SELECT NEW.id,'account.banned' WHERE NEW.status='banned' AND OLD.status<>'banned';
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW account_summary AS
- SELECT id,status,CONCAT(LEFT(email,1),'***@***') AS masked_email FROM users;
+ SELECT id,status,CONCAT(LEFT(email,1),'***@***') AS masked_email,email FROM users;
 GRANT SELECT ON $schema.account_summary TO 'mall_admin'@'%';
 GRANT SELECT(id,status), UPDATE(status) ON $schema.users TO 'mall_admin'@'%';
 GRANT SELECT(id,status) ON $schema.users TO 'mall_commerce'@'%';

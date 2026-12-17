@@ -126,7 +126,19 @@ def run():
     b, bid = account("seller")
     admin, _ = account("admin")
     request("GET","admin/accounts/seller/"+str(aid),buyer,expect=403)
-    print("PASS SMTP codes, single-use invitation, registration, login and role restriction")
+    seller_email = request("GET","seller/me",a)["email"]
+    assert request("GET","admin/accounts/seller/"+str(aid),admin)["email"] == seller_email
+    path = "admin/accounts/seller/lookup"
+    matched = request("POST",path,admin,dict(email=seller_email.upper()))
+    assert matched["email"] == seller_email and matched["id"] == aid
+    request("POST",path,buyer,dict(email=seller_email),expect=403)
+    request("POST",path,body=dict(email=seller_email),expect=401)
+    request("POST",path,admin,dict(email="*"),expect=400)
+    request("POST",path,admin,dict(email=secrets.token_hex(12)+"@example.test"),expect=404)
+    audit = request("GET","admin/audit?target=seller&id="+str(aid),admin)["records"]
+    assert any(x["action"]=="view_account_by_email" for x in audit)
+    assert all(seller_email not in x["reason"] for x in audit)
+    print("PASS SMTP codes, registration, role restriction and audited exact email lookup")
     ids = []
     quotes = []
     for seller, amount in [(a,1200),(b,750)]:
