@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -41,6 +42,10 @@ func (s *semanticGuide) recallRoute() string {
 
 // Do not silently share an index with a different vector size or metric.
 func (s *semanticGuide) checkRecallCollection(ctx context.Context, create bool) error {
+	return s.checkRecallCollectionObserved(ctx, create, nil)
+}
+
+func (s *semanticGuide) checkRecallCollectionObserved(ctx context.Context, create bool, trace *guideEvidenceTrace) error {
 	if s.ready.Load() && !create {
 		return nil
 	}
@@ -57,7 +62,7 @@ func (s *semanticGuide) checkRecallCollection(ctx context.Context, create bool) 
 		} `json:"result"`
 	}
 	path := s.recallRoute()
-	status, e := s.call(ctx, "GET", path, false, nil, &state)
+	status, e := s.callObserved(ctx, "GET", path, false, nil, &state, trace, "qdrant_collection_check")
 	if status == 404 && create {
 		status, e = s.call(ctx, "PUT", path, false, map[string]any{
 			"vectors": map[string]any{"size": s.dimensions, "distance": "Cosine"},
@@ -169,44 +174,77 @@ func (s *semanticGuide) refreshRecallBatch(ctx context.Context, items []product)
 }
 
 func (s *semanticGuide) recall(ctx context.Context, text string) ([]guidePoint, error) {
+	return s.recallObserved(ctx, text, nil)
+}
+
+func (s *semanticGuide) recallObserved(ctx context.Context, text string, trace *guideEvidenceTrace) ([]guidePoint, error) {
 	if contactHint.MatchString(norm.NFKC.String(text)) {
 		return nil, semanticFailure
 	}
-	if e := s.checkRecallCollection(ctx, false); e != nil {
-		return nil, e
+	if e := s.checkRecallCollectionObserved(ctx, false, trace); e != nil {
+		return nil, guideAIError("recall_collection_unavailable")
 	}
-	vectors, e := s.embed(ctx, []string{text})
+	started := time.Now()
+	vectors, e := s.embedObserved(ctx, []string{text}, trace)
 	if e != nil {
-		return nil, e
+		trace.stage("bge_request", "embedding_unavailable", started)
+		return nil, guideAIError("embedding_unavailable")
 	}
-	var out struct{ Result struct{ Points []guidePoint } }
-	status, e := s.call(ctx, "POST", s.recallRoute()+"/points/query", false, map[string]any{
+	trace.stage("bge_request", "ok", started)
+	started = time.Now()
+	var out struct {
+		Result struct{ Points []guidePoint }
+		Time   *float64 `json:"time"`
+	}
+	status, e := s.callObserved(ctx, "POST", s.recallRoute()+"/points/query", false, map[string]any{
 		"query": vectors[0], "limit": guideIdentifyLimit, "score_threshold": 0.25,
 		"with_payload": true, "with_vector": false,
-	}, &out)
+	}, &out, trace, "qdrant_points_query")
 	if e != nil || len(out.Result.Points) > guideIdentifyLimit {
 		if status == 404 || status == 400 {
 			s.ready.Store(false)
 		}
-		return nil, semanticFailure
+		reason := "recall_transport_or_response"
+		if status != 0 && status != 200 {
+			reason = fmt.Sprintf("recall_http_%d", status)
+		}
+		trace.stage("qdrant_points_query", reason, started)
+		return nil, guideAIError(reason)
+	}
+	trace.stage("qdrant_points_query", "ok", started)
+	if trace != nil && out.Time != nil && *out.Time >= 0 && *out.Time <= 120 && !math.IsNaN(*out.Time) {
+		n := int64(math.Round(*out.Time * 1000))
+		trace.QdrantServerMillis = &n
 	}
 	return out.Result.Points, nil
 }
 
 func (s *semanticGuide) validateRecall(hits []guidePoint, current []product) []product {
+	items, _ := s.validateRecallHits(hits, current, false)
+	return items
+}
+
+func (s *semanticGuide) validateRecallHits(hits []guidePoint, current []product, withScores bool) ([]product, map[int64]float64) {
 	hardEligible := make(map[int64]product, len(current))
 	for _, p := range current {
 		hardEligible[p.ID] = p
 	}
 	out := []product{}
+	var scores map[int64]float64
+	if withScores {
+		scores = make(map[int64]float64, len(hits))
+	}
 	for _, hit := range hits {
 		p, ok := hardEligible[hit.ID]
 		if ok && recallEmbeddable(p) && s.pointSignature(p) == hit.Payload["signature"] {
 			out = append(out, p)
+			if withScores {
+				scores[p.ID] = hit.Score
+			}
 			delete(hardEligible, hit.ID)
 		}
 	}
-	return out
+	return out, scores
 }
 
 func mergeGuideRecall(lexical, vector []product) []product {
@@ -224,4 +262,51 @@ func mergeGuideRecall(lexical, vector []product) []product {
 		}
 	}
 	return out
+}
+
+// Interleave each stable channel instead of filling all remaining slots with
+// lexical matches first. Never spend the vector share on duplicate lexical IDs.
+func mixGuideCandidates(lexical, vector []product) []product {
+	out := make([]product, 0, guideIdentifyLimit)
+	seen, lexicalIDs := map[int64]bool{}, map[int64]bool{}
+	for _, p := range lexical {
+		if recallEmbeddable(p) {
+			lexicalIDs[p.ID] = true
+		}
+	}
+	novel := []product{}
+	for _, p := range vector {
+		if !lexicalIDs[p.ID] && recallEmbeddable(p) {
+			novel = append(novel, p)
+		}
+	}
+	add := func(p product) {
+		if len(out) < guideIdentifyLimit && !seen[p.ID] && recallEmbeddable(p) {
+			out = append(out, p)
+			seen[p.ID] = true
+		}
+	}
+	for i := 0; i < max(len(lexical), len(novel)) && len(out) < guideIdentifyLimit; i++ {
+		if i < len(lexical) {
+			add(lexical[i])
+		}
+		if i < len(novel) {
+			add(novel[i])
+		}
+	}
+	return out
+}
+
+func guideNovelIDs(original []int64, union []product) []int64 {
+	have := map[int64]bool{}
+	for _, id := range original {
+		have[id] = true
+	}
+	added := []int64{}
+	for _, p := range union {
+		if !have[p.ID] {
+			added = append(added, p.ID)
+		}
+	}
+	return added
 }

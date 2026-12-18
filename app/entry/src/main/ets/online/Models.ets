@@ -107,6 +107,9 @@ export class GuideResult {
   products: Product[] = []
   filters: GuideFilters = new GuideFilters()
   mode: string = 'rules'
+  guide_state?: string
+  ranking_source?: string
+  retry_after_seconds: number = 0
 }
 
 export class Audit {

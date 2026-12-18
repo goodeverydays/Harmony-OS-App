@@ -1,5 +1,6 @@
 import { Client, ApiError } from './Client'
-import { GuideQuery, GuideResult } from './Models'
+import type { GuideQuery, GuideResult } from './Models'
+import { GuideGate } from './Guide'
 import { Address, Cart, CartLine, Listing, Order, Parcel, Product, ProductNotes, Purchase, Quote, Receipt, Summary, Trail } from './Models'
 
 interface ReviewEmailRequest { email: string }
@@ -130,8 +131,48 @@ export class Shop extends Client {
     return this.request<void>('POST', '/buyer/orders/' + id + '/seller-orders/' + child + '/receive')
   }
 
-  guide(body: GuideQuery): Promise<GuideResult> {
-    return this.request<GuideResult>('POST', '/buyer/guide', JSON.stringify(body))
+  private guideGate: GuideGate = new GuideGate()
+  private guideInFlight: boolean = false
+
+  guidePending(): boolean { return this.guideInFlight }
+  guideUntil(): number { return this.guideGate.until }
+  canStartGuide(ai: boolean): boolean {
+    return !this.guideInFlight && this.guideGate.allows(ai)
+  }
+  readonly guideListeners: Set<() => void> = new Set<() => void>()
+
+  protected advanceSession(): number {
+    const generation = super.advanceSession()
+    this.guideGate = new GuideGate()
+    this.notifyGuide()
+    return generation
+  }
+
+  private notifyGuide(): void {
+    this.guideListeners.forEach((refresh: () => void) => refresh())
+  }
+
+  async guide(body: GuideQuery): Promise<GuideResult> {
+    const gate = this.guideGate
+    const ai = body.semantic
+    if (!this.canStartGuide(ai) || !gate.start(ai)) { throw new ApiError(0, 'guide_busy') }
+    this.guideInFlight = true
+    let retry = 0
+    try {
+      this.notifyGuide()
+      const result = await this.request<GuideResult>('POST', '/buyer/guide', JSON.stringify(body))
+      retry = result.retry_after_seconds
+      return result
+    } catch (e) {
+      if (e instanceof ApiError) { retry = e.retryAfterSeconds }
+      throw (e instanceof ApiError ? e : new ApiError(0, 'guide'))
+    } finally {
+      gate.finish(ai, retry)
+      // A session change resets cooling state, but never releases the
+      // outstanding transport until it actually finishes.
+      this.guideInFlight = false
+      this.notifyGuide()
+    }
   }
 
   async saveProduct(id: number, listing: Listing): Promise<number> {

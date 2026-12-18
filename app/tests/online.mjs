@@ -16,7 +16,8 @@ const isApp = url => url === page.href || url?.startsWith(root.href)
 // Execute the authored page handlers on the host. Declarative ArkUI
 // markup, decorators and rendering are excluded from this test.
 function handlers(text) {
-  return text.replace(/^  (?:@Builder\n  [^\n]+|build\(\) \{)\n[\s\S]*?^  \}$/gm,'')
+  return text.replace(/\r\n/g,'\n').replace(/^  (?:@Builder\n  [^\n]+|build\(\) \{)\n[\s\S]*?^  \}$/gm,'')
+    .replace(/@Watch\([^)]*\)/g,'')
     .replace(/@(Entry|Component|Observed|State|ObjectLink|Prop)\b/g,'')
     .replace(/^struct OnlinePage/m,'export class OnlinePage')
     .replace(/export struct /g,'export class ')
@@ -67,6 +68,7 @@ const hooks=registerHooks({
   resolve(specifier,context,next){
     if(isApp(context.parentURL)){
       if(specifier==='@kit.ArkTS')return {url:'data:text/javascript,import {randomUUID} from \'node:crypto\';export const util={generateRandomUUID:randomUUID}',shortCircuit:true}
+      if(specifier==='@kit.ArkUI')return {url:'data:text/javascript,export const uiObserver={RouterPageState:{ON_PAGE_HIDE:1}}',shortCircuit:true}
       if(specifier==='@kit.NetworkKit')return {url:'data:text/javascript,export const http=globalThis.testNetworkKit',shortCircuit:true}
       if(specifier.startsWith('.'))return next(new URL(specifier+'.ets',context.parentURL).href,context)
     }

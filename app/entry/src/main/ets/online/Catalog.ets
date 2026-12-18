@@ -1,10 +1,15 @@
 import { BACKEND_SEMANTIC_ENABLED } from './BackendConfig'
-import { GuideQuery, Product, ProductNotes, Review, price, displayTime } from './Models'
+import type { GuideQuery } from './Models'
+import { Product, ProductNotes, Review, price, displayTime } from './Models'
 import { Screen, Action, ink, muted, teal, accent } from './Screen'
+import { ApiError, explain } from './Client'
+import { Shop } from './Shop'
+import { guideState } from './Guide'
+import { uiObserver } from '@kit.ArkUI'
 
 @Component
 export struct Catalog {
-  @ObjectLink ui: Screen
+  @ObjectLink @Watch('screenChanged') ui: Screen
   @State query: string = ''
   @State category: string = ''
   @State source: string = '全部'
@@ -23,32 +28,129 @@ export struct Catalog {
   @State guideCategory: string = ''
   @State guideBudget: string = ''
   @State guideCheapest: boolean = false
-  @State guideSemantic: boolean = false
-  @State guideRan: boolean = false
   @State guideRows: Product[] = []
   @State guideReason: string = ''
+  @State guideFiltersText: string = ''
+  @State guideRetryLabel: boolean = false
+  @State guidePending: boolean = false
+  @State guideWait: number = 0
+  private owner?: Shop
+  private session: number = -1
+  private revision: number = 0
+  private guideTimer: number = -1
 
-  filterGuide(): void {
-    this.ui.run(async () => {
-      this.guideRan = false
-      this.guideRows = []
-      this.guideReason = ''
-      const body: GuideQuery = { query: this.guideText, category: this.guideCategory,
-        budget: this.guideBudget, cheapest: this.guideCheapest, semantic: BACKEND_SEMANTIC_ENABLED && this.guideSemantic }
-      const result = await this.ui.api.guide(body)
-      this.guideRows = result.products
-      const f = result.filters
-      this.guideReason = (result.mode === 'semantic' ? '语义匹配 · 有货' : '规则筛选 · 有货') + (f.max_cents > 0 ? ' · 预算 ≤ ' + price(f.max_cents) : '') +
-        (f.keyword ? ' · 关键词：' + f.keyword : '') + (f.category ? ' · 品类：' + f.category : '') +
-        (f.cheapest ? ' · 低价优先' : '')
-      this.guideRan = true
-    })
+  editGuide(): void {
+    this.revision++
+    this.guideRows = []
+    this.guideReason = ''
+    this.guideFiltersText = ''
+    this.guideRetryLabel = false
+  }
+
+  closeGuide(): void {
+    this.guideOn = false
+    this.editGuide()
+    clearTimeout(this.guideTimer)
+  }
+
+  screenChanged(): void {
+    if (this.guideOn && this.ui.tab !== '逛逛') { this.closeGuide() }
+  }
+
+  private pageEvent = (info: uiObserver.RouterPageInfo): void => {
+    if (info.state === uiObserver.RouterPageState.ON_PAGE_HIDE) { this.closeGuide() }
+  }
+
+  private refreshGuide = (): void => {
+    clearTimeout(this.guideTimer)
+    const api = this.owner
+    if (!api) { return }
+    if (this.session !== api.sessionGeneration || api !== this.ui.api) {
+      this.closeGuide()
+      this.session = api.sessionGeneration
+      this.guideText = ''
+      this.guideCategory = ''
+      this.guideBudget = ''
+      this.guideCheapest = false
+    }
+    if (!this.guideOn) { return }
+    this.guidePending = api.guidePending()
+    const left = Math.max(0, api.guideUntil() - Date.now())
+    this.guideWait = Math.ceil(left / 1000)
+    if (left > 0) { this.guideTimer = setTimeout(this.refreshGuide, Math.min(1000, left)) }
+  }
+
+  async filterGuide(ai: boolean): Promise<void> {
+    const ui = this.ui
+    const api = ui.api
+    const generation = api.sessionGeneration
+    if (!this.guideOn || this.owner !== api || this.session !== generation || ui.busy ||
+      ui.tab !== '逛逛' || ui.role !== 'buyer' || !api.who.id ||
+      (ai && !BACKEND_SEMANTIC_ENABLED) || !api.canStartGuide(ai)) { return }
+    this.editGuide()
+    const ticket = this.revision
+    const current = (): boolean => this.ui === ui && api === ui.api && generation === api.sessionGeneration &&
+      ticket === this.revision && this.guideOn && this.owner === api && !ui.busy && ui.tab === '逛逛' && ui.role === 'buyer'
+    const body: GuideQuery = { query: this.guideText, category: this.guideCategory,
+      budget: this.guideBudget, cheapest: this.guideCheapest, semantic: ai }
+    try {
+      const result = await api.guide(body)
+      if (!current()) { return }
+      const rows: Product[] = Array.isArray(result.products) ? result.products : []
+      const state = guideState(ai, result.mode, result.guide_state, result.ranking_source, rows.length)
+      if (state === 'ai_matches' || state === 'rules_selected') {
+        this.guideRows = rows
+        const bound = result.filters
+        if (bound) {
+          const labels: string[] = []
+          if (bound.max_cents > 0) { labels.push('预算 ≤ ' + price(bound.max_cents)) }
+          if (bound.category) { labels.push('品类：' + bound.category) }
+          if (bound.cheapest) { labels.push('低价优先') }
+          this.guideFiltersText = labels.join(' · ')
+        }
+        this.guideReason = ai ? 'AI推荐 · 有货商品' :
+          (rows.length ? '按条件筛选（非AI）· 有货商品' : '按条件筛选（非AI）· 暂无符合条件的商品')
+      } else if (state === 'ai_no_match') {
+        this.guideReason = 'AI未找到可确认的商品，请尝试调整条件。'
+      } else if (state === 'ai_insufficient_evidence') {
+        this.guideReason = '可用商品或推荐依据不足，请调整条件。'
+      } else if (ai) {
+        this.guideRetryLabel = true
+        this.guideReason = 'AI 暂不可用。可以手动重试，或按条件筛选。'
+      } else {
+        this.guideReason = '条件筛选暂不可用，请稍后手动重试。'
+      }
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0
+      if (status === 401) { ui.guideExpired(api, generation) }
+      if (!current()) { return }
+      if (status === 400 || status === 401 || status === 403 || (status === 429 && !ai)) {
+        this.guideReason = explain(e as Error)
+      } else if (ai) {
+        this.guideRetryLabel = true
+        this.guideReason = status === 429 ? 'AI 请求频繁，暂不可用。请稍候重试。' :
+          'AI 暂不可用。可以手动重试，或按条件筛选。'
+      } else {
+        this.guideReason = '条件筛选暂不可用，请稍后手动重试。'
+      }
+    }
   }
 
   aboutToAppear(): void {
+    this.owner = this.ui.api
+    this.session = this.ui.api.sessionGeneration
+    this.ui.api.guideListeners.add(this.refreshGuide)
+    this.getUIContext().getUIObserver().on('routerPageUpdate', this.pageEvent)
     const id = this.ui.productId
     this.ui.productId = 0
     if (id > 0) { this.open(id) } else { this.load('全部') }
+  }
+
+  aboutToDisappear(): void {
+    this.closeGuide()
+    if (this.owner) { this.owner.guideListeners.delete(this.refreshGuide) }
+    this.owner = undefined
+    this.getUIContext().getUIObserver().off('routerPageUpdate', this.pageEvent)
   }
 
   load(source: string, next: boolean = false): void {
@@ -141,32 +243,34 @@ export struct Catalog {
     Column({ space: 12 }) {
       if (this.product.id === 0) {
         Action({ label: this.guideOn ? '返回商品列表' : '帮我挑商品', quiet: this.guideOn, execute: () => {
-          if (this.guideOn) { this.guideOn = false; this.load('全部') } else { this.guideOn = true }
+          if (this.guideOn) { this.closeGuide() } else { this.guideOn = true; this.refreshGuide() }
         } })
         if (this.guideOn) {
           Text('智能导购 · 仅推荐有货商品').fontSize(19).fontColor(ink)
           TextInput({ placeholder: '例如：200元以内的无线鼠标，优先便宜', text: this.guideText })
-            .maxLength(160).onChange((v: string) => { this.guideText = v })
+            .maxLength(160).onChange((v: string) => { this.guideText = v; this.editGuide() })
           TextInput({ placeholder: '品类（可选）', text: this.guideCategory })
-            .maxLength(40).onChange((v: string) => { this.guideCategory = v })
+            .maxLength(40).onChange((v: string) => { this.guideCategory = v; this.editGuide() })
           TextInput({ placeholder: '最高预算（元，可选）', text: this.guideBudget })
-            .type(InputType.NUMBER_DECIMAL).maxLength(10).onChange((v: string) => { this.guideBudget = v })
+            .type(InputType.NUMBER_DECIMAL).maxLength(10).onChange((v: string) => { this.guideBudget = v; this.editGuide() })
           Row({ space: 8 }) {
-            Checkbox().select(this.guideCheapest).onChange((v: boolean) => { this.guideCheapest = v })
+            Checkbox().select(this.guideCheapest).onChange((v: boolean) => { this.guideCheapest = v; this.editGuide() })
             Text('低价优先').fontColor(ink)
-            Action({ label: '筛选商品', execute: () => this.filterGuide() })
           }
-          if (BACKEND_SEMANTIC_ENABLED) {
-            Row({ space: 8 }) {
-              Checkbox().select(this.guideSemantic).onChange((v: boolean) => { this.guideSemantic = v })
-              Text('语义匹配（请勿输入个人资料）').fontColor(muted)
-            }
+          Text('请勿输入姓名、联系方式等个人资料。').fontSize(13).fontColor(muted)
+          Action({ label: this.guideRetryLabel ? '重试 AI' : 'AI 推荐', execute: () => { this.filterGuide(true) } })
+            .enabled(BACKEND_SEMANTIC_ENABLED && !this.ui.busy && !this.guidePending && this.guideWait === 0)
+          Action({ label: '按条件筛选（非AI）', quiet: true, execute: () => { this.filterGuide(false) } })
+            .enabled(!this.ui.busy && !this.guidePending)
+          if (!BACKEND_SEMANTIC_ENABLED) {
+            Text('当前未启用AI推荐。').fontColor(muted)
+          } else if (this.guideWait > 0) {
+            Text('AI推荐还需等待 ' + this.guideWait + ' 秒，之后可手动重试。').fontColor(muted)
           }
-          if (this.guideRan) {
-            if (!this.guideRows.length) { Text('没找到符合条件的在售商品，试试放宽预算或关键词。').fontColor(muted) }
-            if (this.guideReason) { Text(this.guideReason).fontSize(13).fontColor(teal) }
-            ForEach(this.guideRows, (item: Product) => { this.listing(item) })
-          }
+          if (this.guidePending) { Text('导购请求处理中，请稍候。').fontColor(muted) }
+          if (this.guideReason) { Text(this.guideReason).fontSize(13).fontColor(teal) }
+          if (this.guideFiltersText) { Text(this.guideFiltersText).fontSize(13).fontColor(muted) }
+          ForEach(this.guideRows, (item: Product) => { this.listing(item) })
         } else {
         TextInput({ placeholder: '搜索商品名称或描述', text: this.query })
           .onChange((v: string) => { this.query = v })

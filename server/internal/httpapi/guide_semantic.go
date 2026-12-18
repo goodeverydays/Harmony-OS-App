@@ -62,6 +62,21 @@ func configuredGuideSemantic(collection string) *semanticGuide {
 }
 
 func (s *semanticGuide) call(ctx context.Context, method, path string, api bool, body, out any) (int, error) {
+	return s.callObserved(ctx, method, path, api, body, out, nil, "")
+}
+
+func (s *semanticGuide) callObserved(ctx context.Context, method, path string, api bool, body, out any, trace *guideEvidenceTrace, phase string) (status int, callErr error) {
+	ctx, finish := guideObserveUpstream(ctx, trace, phase)
+	var observedTransport error
+	if finish != nil {
+		defer func() {
+			if observedTransport != nil {
+				finish(status, observedTransport)
+			} else {
+				finish(status, callErr)
+			}
+		}()
+	}
 	var raw []byte
 	if body != nil {
 		var e error
@@ -88,6 +103,7 @@ func (s *semanticGuide) call(ctx context.Context, method, path string, api bool,
 	}
 	resp, e := s.client.Do(req)
 	if e != nil {
+		observedTransport = e
 		return 0, semanticFailure
 	}
 	defer resp.Body.Close()
@@ -95,8 +111,24 @@ func (s *semanticGuide) call(ctx context.Context, method, path string, api bool,
 		return resp.StatusCode, semanticFailure
 	}
 	if out != nil {
-		d := json.NewDecoder(io.LimitReader(resp.Body, 8<<20))
-		if d.Decode(out) != nil {
+		// A decoded first value is not an HTTP EOF. Finish the bounded response
+		// before accepting it, so partial chunked bodies cannot pass and a valid
+		// HTTP/1.1 response leaves the connection eligible for reuse.
+		const maxJSON = 8 << 20
+		bounded := &io.LimitedReader{R: resp.Body, N: maxJSON + 1}
+		d := json.NewDecoder(bounded)
+		if err := d.Decode(out); err != nil {
+			observedTransport = err
+			return resp.StatusCode, semanticFailure
+		}
+		if _, err := d.Token(); err != io.EOF || bounded.N == 0 {
+			if err != nil && err != io.EOF {
+				observedTransport = err
+			}
+			return resp.StatusCode, semanticFailure
+		}
+		if err := ctx.Err(); err != nil {
+			observedTransport = err
 			return resp.StatusCode, semanticFailure
 		}
 	}
@@ -104,13 +136,17 @@ func (s *semanticGuide) call(ctx context.Context, method, path string, api bool,
 }
 
 func (s *semanticGuide) embed(ctx context.Context, inputs []string) ([][]float64, error) {
+	return s.embedObserved(ctx, inputs, nil)
+}
+
+func (s *semanticGuide) embedObserved(ctx context.Context, inputs []string, trace *guideEvidenceTrace) ([][]float64, error) {
 	var result struct {
 		Data []struct {
 			Index     int
 			Embedding []float64
 		}
 	}
-	_, e := s.call(ctx, "POST", "/embeddings", true, map[string]any{"model": s.model, "input": inputs}, &result)
+	_, e := s.callObserved(ctx, "POST", "/embeddings", true, map[string]any{"model": s.model, "input": inputs}, &result, trace, "bge_request")
 	if e != nil || len(result.Data) != len(inputs) {
 		return nil, semanticFailure
 	}
@@ -135,6 +171,7 @@ type guidePoint struct {
 	ID      int64             `json:"id"`
 	Vector  []float64         `json:"vector,omitempty"`
 	Payload map[string]string `json:"payload"`
+	Score   float64           `json:"score,omitempty"`
 }
 
 func trimRunes(s string, max int) string {

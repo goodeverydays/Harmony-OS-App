@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -88,22 +89,52 @@ func (m *market) guideProducts(ctx context.Context, p guidePlan, ids []int64) ([
 	return out, rows.Err()
 }
 
+const (
+	guideUnavailable  = "ai_unavailable"
+	guideInsufficient = "ai_insufficient_evidence"
+)
+
+// Preserve the original input field's decoding and distinguish an explicit
+// false from an omitted flag or a server-side semantic short circuit.
+type guideSemanticOption struct {
+	target any
+	rules  bool
+}
+
+func (o *guideSemanticOption) UnmarshalJSON(raw []byte) error {
+	o.rules = string(raw) == "false"
+	return json.Unmarshal(raw, o.target)
+}
+
 func (m *market) guide(r request) (any, error) {
+	trace := guideTraceFor(r)
+	started := time.Now()
 	var in guideInput
-	if r.read(&in) != nil {
-		return nil, invalid
+	body := struct {
+		*guideInput
+		Semantic guideSemanticOption `json:"semantic"`
+	}{&in, guideSemanticOption{target: &in.Semantic}}
+	if r.read(&body) != nil {
+		return nil, trace.invalid("invalid_body", started)
 	}
-	p, e := parseGuide(in)
+	functions := m.guideIdentifier != nil && m.guideIdentifier.functionEvidence
+	p, e := parseGuideMode(in, functions)
 	if e != nil {
-		return nil, e
+		return nil, trace.invalid("invalid_plan", started)
 	}
+	trace.stage("plan", "ok", started)
+	started = time.Now()
 	rows, e := m.guideProducts(r.ctx, p, nil)
 	if e != nil {
 		return nil, e
 	}
 	items := p.shortlist(rows)
+	if functions && !p.semantic {
+		items = guideFilterFunctionFallback(p, items)
+	}
+	trace.stage("local_sql", "ok", started)
 	if p.semantic && m.guideIdentifier != nil {
-		return m.guideIdentified(r, p, items)
+		return m.guideIdentified(r, p, items, trace)
 	}
 	var ranked []product
 	if p.semantic && len(items) > 0 && m.guideSemantic != nil {
@@ -122,7 +153,31 @@ func (m *market) guide(r request) (any, error) {
 		ranked = freshGuideRanks(m.guideSemantic, ranked, items)
 	}
 	out, mode := guideResult(items, ranked, p.Cheapest)
-	return gin.H{"filters": p.guideFilters, "products": out, "mode": mode}, nil
+	reason := p.semanticReason
+	if reason == "" {
+		switch {
+		case m.guideSemantic == nil:
+			reason = "selector_not_configured"
+		case len(items) == 0:
+			reason = "no_local_candidates"
+		case mode == "semantic":
+			reason = "legacy_vector_ranked"
+		default:
+			reason = "legacy_rules"
+		}
+	}
+	state := guideUnavailable
+	if body.Semantic.rules {
+		state = "rules_selected"
+	} else if reason == "privacy_rule" || reason == "hard_filters_only" {
+		state = guideInsufficient
+	}
+	response := gin.H{"filters": p.guideFilters, "products": out, "mode": mode, "guide_state": state}
+	if trace != nil && reason == "privacy_rule" {
+		// Do not disclose even candidate IDs from a privacy-filtered request.
+		return trace.response(response, reason, nil), nil
+	}
+	return trace.response(response, reason, out), nil
 }
 
 func freshGuideRanks(s *semanticGuide, ranked, current []product) []product {

@@ -1,5 +1,6 @@
 import { BACKEND_CA_PEM, BACKEND_ORIGIN } from './BackendConfig'
 import { http } from '@kit.NetworkKit'
+import { retryHeader, retrySeconds } from './Guide'
 
 export class Identity {
   id: number = 0
@@ -19,11 +20,13 @@ interface RegisterRequest { email: string; password: string; code: string; invit
 
 interface Failure {
   error: string
+  retry_after_seconds: number
 }
 
 export class ApiError extends Error {
   status: number
   code: string
+  retryAfterSeconds: number = 0
 
   constructor(status: number, code: string) {
     super(code)
@@ -67,16 +70,19 @@ export class Client {
   who: Identity = new Identity()
   onClear: () => void = () => {}
 
+  get sessionGeneration(): number { return this.generation }
+  protected advanceSession(): number { return ++this.generation }
+
   configure(origin: string): void {
     if (this.token !== '') { throw new ApiError(0, 'changed') }
     this.base = endpoint(origin)
-    this.generation++
+    this.advanceSession()
   }
 
   private clear(): void {
-    this.generation++
     this.token = ''
     this.who = new Identity()
+    this.advanceSession()
     this.onClear()
   }
 
@@ -105,6 +111,15 @@ export class Client {
       if (status === 401 && this.token) { this.clear() }
       const text = typeof response.result === 'string' ? response.result : ''
       if (status < 200 || status >= 300) {
+        if (path === '/buyer/guide') {
+          const failure = new ApiError(status, 'guide')
+          if (status === 429) {
+            let seconds = 0
+            try { seconds = retrySeconds((JSON.parse(text) as Failure).retry_after_seconds) } catch (_) {}
+            failure.retryAfterSeconds = Math.max(seconds, retryHeader(response.header))
+          }
+          throw failure
+        }
         let reason = ''
         try { reason = (JSON.parse(text) as Failure).error } catch (_) { reason = 'response' }
         throw new ApiError(status, reason)
@@ -137,7 +152,7 @@ export class Client {
     const grant = await this.request<Grant>('POST', this.authPath(role, 'login'), JSON.stringify(body))
     if (role !== grant.role || !grant.access_token) { throw new ApiError(401, 'identity') }
     this.token = grant.access_token
-    const generation = ++this.generation
+    const generation = this.advanceSession()
     try {
       const me = await this.request<Identity>('GET', '/' + role + '/me')
       if (me.role !== role || me.status !== 'active' || !me.id) { throw new ApiError(401, 'identity') }

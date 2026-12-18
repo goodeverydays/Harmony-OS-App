@@ -22,15 +22,23 @@ const (
 	guideIdentifyLimit = 48
 	guidePickLimit     = 8
 
-	guideIdentifyTimeout = 8 * time.Second
-	guideRequestTimeout  = 12 * time.Second
-	guideRefreshReserve  = 1500 * time.Millisecond
+	guideIdentifyTimeout   = 8 * time.Second
+	guideRequestTimeout    = 12 * time.Second
+	guideRefreshReserve    = 1500 * time.Millisecond
+	guideBuyerRateInterval = 10 * time.Second
 )
 
 var errGuideIdentify = errors.New("guide model unavailable")
 
 type guideIdentifier struct {
 	endpoint, key, model string
+	evidence             bool
+	singleEvidence       bool
+	fieldEvidence        bool
+	relationEvidence     bool
+	roleEvidence         bool
+	functionEvidence     bool
+	candidateBudget      guideCandidateBudget
 	client               *http.Client
 	slots                chan struct{}
 }
@@ -40,11 +48,21 @@ func guideIdentifierFromEnv() *guideIdentifier {
 		return nil
 	}
 	// An explicitly enabled but invalid configuration falls back to local rules.
+	mode := os.Getenv("GUIDE_IDENTIFY_EVIDENCE_MODE")
 	s := &guideIdentifier{
-		key:    strings.TrimSpace(os.Getenv("GUIDE_IDENTIFY_API_KEY")),
-		model:  strings.TrimSpace(os.Getenv("GUIDE_IDENTIFY_MODEL")),
-		client: &http.Client{Timeout: guideIdentifyTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		slots:  make(chan struct{}, 2),
+		key:              strings.TrimSpace(os.Getenv("GUIDE_IDENTIFY_API_KEY")),
+		evidence:         os.Getenv("GUIDE_IDENTIFY_EVIDENCE_ENABLED") == "true",
+		singleEvidence:   mode == "single" || mode == "fields" || mode == "relation" || mode == "roles" || mode == "functions",
+		fieldEvidence:    mode == "fields",
+		relationEvidence: mode == "relation",
+		roleEvidence:     mode == "roles" || mode == "functions",
+		functionEvidence: mode == "functions",
+		model:            strings.TrimSpace(os.Getenv("GUIDE_IDENTIFY_MODEL")),
+		client:           &http.Client{Timeout: guideIdentifyTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		slots:            make(chan struct{}, 2),
+	}
+	if s.functionEvidence {
+		s.candidateBudget = parseGuideCandidateBudget(os.Getenv("GUIDE_IDENTIFY_CANDIDATE_BUDGET"))
 	}
 	base := strings.TrimRight(strings.TrimSpace(os.Getenv("GUIDE_IDENTIFY_API_BASE")), "/")
 	if guideURL(base, false) && s.key != "" && strings.IndexFunc(s.key, unicode.IsSpace) < 0 && s.model != "" {
@@ -130,21 +148,33 @@ func decodeGuidePicks(raw string, safe map[int64]product) ([]product, error) {
 }
 
 func (s *guideIdentifier) identify(ctx context.Context, demand string, cards []guideIdentifyCard, safe map[int64]product) ([]product, error) {
+	return s.choose(ctx, demand, cards, safe, 0)
+}
+
+func (s *guideIdentifier) choose(ctx context.Context, demand string, cards []guideIdentifyCard, safe map[int64]product, limit int) ([]product, error) {
 	if s.endpoint == "" || len(cards) == 0 || len(cards) > guideIdentifyLimit || contactHint.MatchString(norm.NFKC.String(demand)) {
 		return nil, errGuideIdentify
 	}
 	input, _ := json.Marshal(struct {
 		Demand     string              `json:"demand"`
 		Candidates []guideIdentifyCard `json:"candidates"`
-	}{demand, cards})
-	payload, _ := json.Marshal(map[string]any{
+		Max        int                 `json:"max_results,omitempty"`
+	}{demand, cards, limit})
+	options := map[string]any{
 		"model":      s.model,
 		"max_tokens": 320,
 		"messages": []map[string]string{
 			{"role": "system", "content": guideIdentifyInstruction},
 			{"role": "user", "content": string(input)},
 		},
-	})
+	}
+	if limit > 0 {
+		options["temperature"] = 0.1
+		options["response_format"] = map[string]string{"type": "json_object"}
+		messages := options["messages"].([]map[string]string)
+		messages[0]["content"] += " Candidate names need not repeat the demand verbatim. Consider evidenced equivalent function or content. Stay within max_results in the JSON data. If a rechecked single candidate supports the complete shopping purpose, select it; if it does not, return empty."
+	}
+	payload, _ := json.Marshal(options)
 	req, e := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(payload))
 	if e != nil {
 		return nil, errGuideIdentify
@@ -153,11 +183,14 @@ func (s *guideIdentifier) identify(ctx context.Context, demand string, cards []g
 	req.Header.Set("Authorization", "Bearer "+s.key)
 	resp, e := s.client.Do(req)
 	if e != nil {
-		return nil, errGuideIdentify
+		if ctx.Err() != nil {
+			return nil, guideAIError("selector_deadline")
+		}
+		return nil, guideAIError("selector_transport")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, errGuideIdentify
+		return nil, guideSelectorHTTPError("selector", resp, nil)
 	}
 	var out struct {
 		Choices []struct {
@@ -169,11 +202,23 @@ func (s *guideIdentifier) identify(ctx context.Context, demand string, cards []g
 		}
 	}
 	raw, e := io.ReadAll(io.LimitReader(resp.Body, 65537))
-	if e != nil || len(raw) > 65536 || json.Unmarshal(raw, &out) != nil || len(out.Choices) != 1 ||
-		out.Choices[0].Finish != "stop" || out.Choices[0].Message.Refusal != "" {
-		return nil, errGuideIdentify
+	if e != nil || len(raw) > 65536 || json.Unmarshal(raw, &out) != nil || len(out.Choices) != 1 {
+		return nil, guideAIError("selector_invalid_envelope")
 	}
-	return decodeGuidePicks(out.Choices[0].Message.Content, safe)
+	if out.Choices[0].Message.Refusal != "" {
+		return nil, guideAIError("selector_refusal")
+	}
+	if out.Choices[0].Finish != "stop" {
+		return nil, guideAIError("selector_incomplete")
+	}
+	picks, e := decodeGuidePicks(out.Choices[0].Message.Content, safe)
+	if e != nil {
+		return nil, guideAIError("selector_invalid_ids_or_json")
+	}
+	if limit > 0 && len(picks) > limit {
+		picks = picks[:limit]
+	}
+	return picks, nil
 }
 
 // Keep model picks in their order, but return the current DB rows only.
@@ -222,10 +267,26 @@ func guideIdentificationCandidates(hardEligible, lexical []product) []product {
 
 // GPT is not required: a server-side configured chat model is the final
 // selector in this lane; the vector-only legacy lane is never used on a failed chat call.
-func (m *market) guideIdentified(r request, p guidePlan, lexical []product) (any, error) {
+func guideIdentificationRuleResponse(p guidePlan, lexical []product, trace *guideEvidenceTrace, why string, private bool) gin.H {
+	out, mode := guideResult(lexical, nil, p.Cheapest)
+	if private {
+		return trace.response(gin.H{"filters": p.guideFilters, "products": out, "mode": mode, "guide_state": guideInsufficient}, why, nil)
+	}
+	return trace.response(gin.H{"filters": p.guideFilters, "products": out, "mode": mode, "ranking_source": "rules", "candidate_source": "lexical"}, why, out)
+}
+
+func (m *market) guideIdentified(r request, p guidePlan, lexical []product, trace *guideEvidenceTrace) (any, error) {
 	s := m.guideIdentifier
 	source := "lexical"
-	fallback := func(refresh bool) (any, error) {
+	// Defense in depth before either remote recall (embedding) or selection.
+	// This branch never includes product IDs in the synthetic diagnostic.
+	if s.functionEvidence && guideFunctionPrivate(p.Keyword+" "+p.roleSource) {
+		return guideIdentificationRuleResponse(p, guideFilterFunctionFallback(p, lexical), trace, "privacy_rule", true), nil
+	}
+	if trace != nil {
+		trace.Lexical = guideProductIDs(lexical)
+	}
+	fallback := func(refresh bool, cause error, state string) (any, error) {
 		if refresh && len(lexical) > 0 {
 			current, e := m.guideProducts(r.ctx, p, guideProductIDs(lexical))
 			if e != nil {
@@ -233,11 +294,19 @@ func (m *market) guideIdentified(r request, p guidePlan, lexical []product) (any
 			}
 			lexical = p.shortlist(current)
 		}
-		out, mode := guideResult(lexical, nil, p.Cheapest)
-		return gin.H{"filters": p.guideFilters, "products": out, "mode": mode, "ranking_source": "rules", "candidate_source": "lexical"}, nil
+		if s.functionEvidence {
+			lexical = guideFilterFunctionFallback(p, lexical)
+		}
+		response := guideIdentificationRuleResponse(p, lexical, trace, guideAIReason(cause), false)
+		response["guide_state"] = state
+		var limited *guideRateLimitError
+		if errors.As(cause, &limited) {
+			response["retry_after_seconds"] = limited.seconds
+		}
+		return response, nil
 	}
 	if s.endpoint == "" {
-		return fallback(false)
+		return fallback(false, guideAIError("selector_not_configured"), guideUnavailable)
 	}
 	// Let the model see the whole eligible set when small, even if one lexical
 	// result exists. If it is too large, only send grounded lexical candidates;
@@ -247,31 +316,66 @@ func (m *market) guideIdentified(r request, p guidePlan, lexical []product) (any
 	if e != nil {
 		return nil, e
 	}
+	if trace != nil {
+		trace.ScopeAtLeast = len(candidates)
+	}
 	recall := m.guideRecall != nil && len(candidates) > guideIdentifyLimit
 	if !recall && len(candidates) <= guideIdentifyLimit {
 		source = "catalog"
 	}
 	pool := guideIdentificationCandidates(candidates, lexical)
+	var candidateScores map[int64]float64
 	cards, safe := identifySafeCards(pool)
 	if len(cards) == 0 && !recall {
-		return fallback(false)
+		return fallback(false, guideAIError("no_candidates"), guideInsufficient)
 	}
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
 	default:
-		return fallback(false)
+		return fallback(false, guideAIError("selector_slots_full"), guideUnavailable)
 	}
 	limiter, stopLimiter := context.WithTimeout(r.ctx, 400*time.Millisecond)
-	allowed, e := m.cache.SetNX(limiter, fmt.Sprintf("mall:guide:semantic:%d", r.actor.ID), 1, 10*time.Second).Result()
+	allowed, e := m.cache.SetNX(limiter, fmt.Sprintf("mall:guide:semantic:%d", r.actor.ID), 1, guideBuyerRateInterval).Result()
 	stopLimiter()
-	if e != nil || !allowed {
-		return fallback(true)
+	if e != nil {
+		return fallback(true, guideAIError("rate_store_unavailable"), guideUnavailable)
+	}
+	if !allowed {
+		retry := &guideRateLimitError{guideAIError("buyer_rate_limit"), int64(guideBuyerRateInterval / time.Second)}
+		return fallback(true, retry, guideUnavailable)
+	}
+	type intentReport struct {
+		intent  guideEvidenceIntent
+		err     error
+		elapsed time.Duration
+	}
+	var result chan intentReport
+	if s.evidence && !s.singleEvidence {
+		result = make(chan intentReport, 1)
+		go func() {
+			start := time.Now()
+			ctx, cancel := context.WithTimeout(r.ctx, min(guideModelWindow(start, r.ctx), guideEvidenceIntentTimeout))
+			defer cancel()
+			v, e := s.inferEvidence(ctx, p.Keyword)
+			result <- intentReport{v, e, time.Since(start)}
+		}()
+	}
+	if !recall {
+		if len(candidates) <= guideIdentifyLimit {
+			trace.stage("recall_decision", "complete_sql_pool", time.Now())
+		} else {
+			trace.stage("recall_decision", "vector_not_configured", time.Now())
+		}
+	} else if guideModelWindow(time.Now(), r.ctx) <= guideRecallTimeout {
+		trace.stage("recall_decision", "vector_window_unavailable", time.Now())
 	}
 	if recall && guideModelWindow(time.Now(), r.ctx) > guideRecallTimeout {
+		start := time.Now()
 		queryCtx, stopQuery := context.WithTimeout(r.ctx, guideRecallTimeout)
-		hits, err := m.guideRecall.recall(queryCtx, p.Keyword)
+		hits, err := m.guideRecall.recallObserved(queryCtx, p.Keyword, trace)
 		stopQuery()
+		trace.stage("qdrant", guideAIReason(err), start)
 		if err == nil && len(hits) > 0 {
 			ids := []int64{}
 			for _, hit := range hits {
@@ -279,36 +383,144 @@ func (m *market) guideIdentified(r request, p guidePlan, lexical []product) (any
 					ids = append(ids, hit.ID)
 				}
 			}
+			if trace != nil {
+				trace.Vector = append([]int64(nil), ids...)
+			}
 			if len(ids) > 0 {
 				fresh, e := m.guideProducts(r.ctx, scope, ids)
 				if e != nil {
 					return nil, e
 				}
-				if vector := m.guideRecall.validateRecall(hits, fresh); len(vector) > 0 {
-					source = "qdrant+lexical"
-					cards, safe = identifySafeCards(mergeGuideRecall(pool, vector))
+				vector, scores := m.guideRecall.validateRecallHits(hits, fresh, s.candidateBudget == guideCandidateAdaptive)
+				if len(vector) > 0 {
+					candidateScores = scores
+					if trace != nil {
+						trace.Verified = guideProductIDs(vector)
+					}
+					original := guideProductIDs(pool)
+					if s.evidence || s.singleEvidence {
+						pool = mixGuideCandidates(pool, vector)
+					} else {
+						pool = mergeGuideRecall(pool, vector)
+					}
+					novel := guideNovelIDs(original, pool)
+					if len(novel) > 0 || (!s.evidence && !s.singleEvidence) {
+						source = "qdrant+lexical"
+					}
+					if trace != nil {
+						trace.Novel = novel
+					}
+					cards, safe = identifySafeCards(pool)
 				}
 			}
 		}
 	}
+	if trace != nil {
+		trace.Pool = guideProductIDs(pool)
+	}
+	pickLimit := 0
+	if result != nil {
+		intent := <-result
+		if trace != nil {
+			trace.Stages = append(trace.Stages, guideTraceStage{"intent", guideAIReason(intent.err), intent.elapsed.Milliseconds()})
+		}
+		if intent.err != nil {
+			state := guideUnavailable
+			if guideAIReason(intent.err) == "intent_no_specific_object" {
+				state = guideInsufficient
+			}
+			return fallback(true, intent.err, state)
+		}
+		start := time.Now()
+		pool = guideAdmitEvidence(pool, intent.intent, trace)
+		if trace != nil {
+			trace.EvidenceCount = len(pool)
+		}
+		cards, safe = identifySafeCards(pool)
+		trace.stage("evidence", "ok", start)
+		if len(cards) == 0 {
+			return trace.response(gin.H{"filters": p.guideFilters, "products": []product{}, "mode": "rules", "ranking_source": "evidence", "candidate_source": source, "guide_state": guideInsufficient}, "no_grounded_candidate", nil), nil
+		}
+		pickLimit = intent.intent.Count
+	}
+	cards, safe = applyGuideCandidateBudget(s.candidateBudget, p, cards, safe, candidateScores, lexical, trace)
 	window := guideModelWindow(time.Now(), r.ctx)
 	if window <= 0 || len(cards) == 0 {
-		return fallback(true)
+		state := guideUnavailable
+		if len(cards) == 0 {
+			state = guideInsufficient
+		}
+		return fallback(true, guideAIError("no_selector_time_or_candidates"), state)
+	}
+	if trace != nil {
+		for _, c := range cards {
+			trace.Input = append(trace.Input, c.ID)
+		}
+	}
+	start := time.Now()
+	if trace != nil && trace.selectorMAC != nil {
+		trace.selectorWindowMS = window.Milliseconds()
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, window)
 	defer cancel()
-	picks, e := s.identify(ctx, p.Keyword, cards, safe)
+	var picks []product
+	var selectedIDs []int64
+	uncertain := 0
+	if s.singleEvidence {
+		var decision guideSingleDecision
+		if s.roleEvidence {
+			decision, e = s.chooseRoles(ctx, p, cards, safe, trace)
+		} else if s.relationEvidence {
+			decision, e = s.chooseRelation(ctx, p, cards, safe, trace)
+		} else if s.fieldEvidence {
+			decision, e = s.chooseFields(ctx, p, cards, safe, trace)
+		} else {
+			decision, e = s.chooseSingle(ctx, p.Keyword, cards, safe, trace)
+		}
+		picks, selectedIDs, uncertain = decision.Passed, decision.Model, decision.Weak
+	} else {
+		picks, e = s.choose(ctx, p.Keyword, cards, safe, pickLimit)
+		selectedIDs = guideProductIDs(picks)
+	}
+	trace.stage("selector", guideAIReason(e), start)
 	cancel() // The model's deadline must not cancel authoritative rehydration.
 	if e != nil {
-		return fallback(true)
+		return fallback(true, e, guideUnavailable)
+	}
+	if trace != nil {
+		trace.Picked = selectedIDs
+		trace.Admitted = guideProductIDs(picks)
 	}
 	out := []product{}
 	if len(picks) > 0 {
+		started := time.Now()
 		current, e := m.guideProducts(r.ctx, scope, guideProductIDs(picks))
 		if e != nil {
 			return nil, e
 		}
 		out = freshGuidePicks(picks, current, p.Cheapest)
+		trace.stage("rehydrate", "ok", started)
 	}
-	return gin.H{"filters": p.guideFilters, "products": out, "mode": "semantic", "ranking_source": "ai", "candidate_source": source}, nil
+	reason := "selected"
+	if len(picks) == 0 {
+		reason = "model_abstained"
+	} else if len(out) < len(picks) {
+		reason = "rehydration_removed"
+	}
+	response := gin.H{"filters": p.guideFilters, "products": out, "mode": "semantic", "ranking_source": "ai", "candidate_source": source}
+	if uncertain > 0 && len(out) == 0 {
+		if len(picks) == 0 {
+			reason = "selection_uncertain"
+		}
+		response["guide_clarify"] = "商品资料不足以确认匹配，可以补充具体名称、型号或必需规格。"
+	}
+	switch {
+	case len(out) > 0:
+		response["guide_state"] = "ai_matches"
+	case reason == "model_abstained":
+		response["guide_state"] = "ai_no_match"
+	default:
+		response["guide_state"] = guideInsufficient
+	}
+	return trace.response(response, reason, out), nil
 }

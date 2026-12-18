@@ -102,7 +102,12 @@ func endpointWithin(handler func(request) (any, error), timeout time.Duration) g
 		case errors.Is(err, auth.ErrLimited):
 			c.JSON(429, gin.H{"error": "rate_limited"})
 		case errors.Is(err, invalid):
-			c.JSON(400, gin.H{"error": "invalid_input"})
+			body := gin.H{"error": "invalid_input"}
+			var synthetic guideSyntheticInvalid
+			if errors.As(err, &synthetic) {
+				body["guide_trace"] = synthetic.trace
+			}
+			c.JSON(400, body)
 		case errors.Is(err, sql.ErrNoRows):
 			c.JSON(404, gin.H{"error": "not_found"})
 		case errors.Is(err, auth.ErrInvalid):
