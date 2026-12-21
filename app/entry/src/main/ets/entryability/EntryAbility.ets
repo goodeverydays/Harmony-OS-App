@@ -7,6 +7,7 @@
  *
  * UIAbility 是系统管理的应用组件；pages/OnlinePage.ets 等是 ArkUI 页面组件。
  * 两者的生命周期层级不同，不能把 onCreate 与页面的 aboutToAppear 混为一谈。
+ * 旧版 LoginPage 和 SQLite 仍留在源码中；在线包注册的入口仅有 OnlinePage。
  * 商城页面跳转、数据读写分别在页面和在线服务 中，本文件只做启动准备。
  */
 // AbilityKit 提供 UIAbility 基类及应用颜色模式枚举。

@@ -19,6 +19,7 @@ export const brass: string = '#D4AD68'
 export const noticeSurface: string = '#F8EBD3'
 export const warningBorder: string = '#E8D4AF'
 
+// 工作区共享的可观察状态；组件自己的搜索词、表单输入仍由各组件管理。
 @Observed
 export class Screen {
   api: Shop = new Shop()
@@ -30,6 +31,8 @@ export class Screen {
   orderId: number = 0
   productId: number = 0
 
+  // 避免界面动作重叠，同时集中设置忙碌状态和用户提示。
+  // 这不是服务端幂等机制：结算仍要走独立的请求键。
   async run(task: () => Promise<void>): Promise<void> {
     if (this.busy) { return }
     this.busy = true
@@ -58,6 +61,7 @@ export class Screen {
   }
 }
 
+// 组件只统一按钮外观和回调入口；传入的 execute 决定具体业务动作。
 @Component
 export struct Action {
   @Prop label: string
@@ -77,7 +81,7 @@ export struct Action {
 
 @Component
 export struct ParcelCard {
-  // Order reloads replace this snapshot; keep the card in sync with the parent.
+  // 订单刷新会替换子单快照；用 @Prop 接收新数据，不在卡片内复制订单状态。
   @Prop item: Parcel = new Parcel()
   openProduct?: (id: number) => void
 

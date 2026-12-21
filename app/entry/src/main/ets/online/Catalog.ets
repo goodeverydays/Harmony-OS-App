@@ -2,6 +2,7 @@ import { BACKEND_SEMANTIC_ENABLED } from './BackendConfig'
 import { GuideQuery, Product, ProductNotes, Review, price, displayTime } from './Models'
 import { Screen, Action, ink, muted, teal, accent, surface, line, fieldSurface, fieldBorder, tinted } from './Screen'
 
+// 买家目录、详情和导购共享同一工作区；切入口不等同于发出导购请求。
 @Component
 export struct Catalog {
   @ObjectLink ui: Screen
@@ -28,6 +29,8 @@ export struct Catalog {
   @State guideRows: Product[] = []
   @State guideReason: string = ''
 
+  // 新筛选先清上次输出；开关与用户选择都满足时才请求语义匹配。
+  // 列表与标签取自响应，客户端不自行给商品排序或把请求意图当成结果。
   filterGuide(): void {
     this.ui.run(async () => {
       this.guideRan = false
@@ -45,12 +48,14 @@ export struct Catalog {
     })
   }
 
+  // 从订单跳来可带商品 ID；读后清零，下一次进入不会重复打开同一件。
   aboutToAppear(): void {
     const id = this.ui.productId
     this.ui.productId = 0
     if (id > 0) { this.open(id) } else { this.load('全部') }
   }
 
+  // 用最后一条数据的 ID 作分页游标。最近浏览、收藏和普通搜索是不同 API。
   load(source: string, next: boolean = false): void {
     this.ui.run(async () => {
       const before = next && this.list.length ? this.list[this.list.length - 1].id : 0
@@ -65,6 +70,7 @@ export struct Catalog {
     })
   }
 
+  // 详情写入浏览轨迹后，再取评价和同类商品；数据齐了才替换详情状态。
   open(id: number): void {
     this.ui.run(async () => {
       const product = await this.ui.api.view(id)

@@ -3,6 +3,7 @@ import { Screen, Action, ink, muted, accent, teal, surface, line, fieldSurface, 
 import { positive } from './Shop'
 import { ApiError } from './Client'
 
+// 卖家商品工作区：保存草稿和上架是独立操作，平台下架的商品不提供重上架按钮。
 @Component
 export struct SellerCatalog {
   @ObjectLink ui: Screen
@@ -38,6 +39,7 @@ export struct SellerCatalog {
     this.editing = true
   }
 
+  // 表单金额用元输入；提交前转成整数分，存货数量仍是整数件。
   save(): void {
     this.ui.run(async () => {
       if (!/^\d{1,7}(\.\d{1,2})?$/.test(this.amount) || !/^\d{1,7}$/.test(this.stock)) {
@@ -137,6 +139,7 @@ class Projection {
   seller_orders: StoreSummary[] = []
 }
 
+// 管理员只读取所选目标的投影；订单仅可查询，账号和商品的处置由服务端授权。
 @Component
 export struct AdminDesk {
   @ObjectLink ui: Screen
@@ -156,6 +159,7 @@ export struct AdminDesk {
     this.confirm = false
   }
 
+  // 邮箱查询只给买家/卖家；若请求返回前输入目标已改，就不覆盖当前结果。
   query(): void {
     this.reset()
     this.ui.run(async () => {
@@ -175,6 +179,7 @@ export struct AdminDesk {
     return this.summary.status === 'active' ? '封禁' : '解封'
   }
 
+  // 第一次点击只进入确认态；真正处置需要原因，成功后重新取目标状态。
   apply(): void {
     if (!this.confirm) { this.confirm = true; return }
     this.ui.run(async () => {

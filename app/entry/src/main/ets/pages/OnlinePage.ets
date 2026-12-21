@@ -8,6 +8,7 @@ import { AddressBook, Basket } from '../online/Basket'
 import { Orders } from '../online/Orders'
 import { AdminDesk, SellerCatalog } from '../online/Management'
 
+// 在线应用的导航壳：未登录时显示表单，登录后按服务端确认的身份装载工作区。
 @Entry
 @Component
 struct OnlinePage {
@@ -26,6 +27,7 @@ struct OnlinePage {
   private sellerTabs: string[] = ['商品', '订单']
   private scroller: Scroller = new Scroller()
 
+  // 表单凭据只供本次提交；清表单和注销服务端会话是两件事。
   private forget(): void {
     this.password = ''
     this.code = ''
@@ -48,6 +50,7 @@ struct OnlinePage {
     })
   }
 
+  // 注册完成先回登录；只有 Client.login 完成令牌与身份核对后才进入工作区。
   private submit(): void {
     this.ui.run(async () => {
       this.ui.api.configure(this.origin)
@@ -126,6 +129,7 @@ struct OnlinePage {
       .alignItems(HorizontalAlign.Start).backgroundColor(surface).border({ width: 1, color: line })
   }
 
+  // 切选项卡时回到滚动顶部，避免把上一个工作区的浏览位置带过来。
   @Builder
   tabs(labels: string[]) {
     Row({ space: 6 }) {

@@ -4,6 +4,7 @@ import { preview } from './Shop'
 import { ApiError } from './Client'
 import { Screen, Action, ink, muted, accent, teal, surface, line, fieldSurface, fieldBorder, tinted } from './Screen'
 
+// 地址表单本地编辑，保存后重新读取服务端地址列表，不把草稿当成交付地址。
 @Component
 export struct AddressBook {
   @ObjectLink ui: Screen
@@ -86,6 +87,7 @@ export struct AddressBook {
   }
 }
 
+// 买家购物车与结算确认：购物车快照由服务端提供，草稿只用于本次确认。
 @Component
 export struct Basket {
   @ObjectLink ui: Screen
@@ -111,6 +113,7 @@ export struct Basket {
     })
   }
 
+  // 每次改购物车后重取快照，用最新勾选、价款和版本覆盖旧显示。
   change(action: () => Promise<void>): void {
     this.ui.run(async () => {
       this.deleting = false
@@ -123,6 +126,7 @@ export struct Basket {
     this.change(() => this.ui.api.batch(action, this.cart.cart_version))
   }
 
+  // 准备草稿时生成一次请求键；用户点确认之前不建单。
   prepare(mode: string): void {
     this.ui.run(async () => {
       this.draft = preview(this.cart, this.addressId)
@@ -132,6 +136,8 @@ export struct Basket {
     })
   }
 
+  // 普通订单和排队凭证走不同入口；两者都不是支付完成。
+  // 若结果未知，保留草稿与键供用户按原请求重试；明确的 4xx 则退出确认态。
   submit(): void {
     this.ui.run(async () => {
       try {

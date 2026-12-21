@@ -2,6 +2,7 @@ import { positive } from './Shop'
 import { Order, Parcel, Receipt, Summary, price, displayTime, statusName } from './Models'
 import { Action, ParcelCard, Screen, ink, muted, accent, teal, surface, line, fieldSurface, fieldBorder, tinted } from './Screen'
 
+// 买家看主单和分店子单；卖家看属于自己店铺的子单。
 @Component
 export struct Orders {
   @ObjectLink ui: Screen
@@ -41,6 +42,7 @@ export struct Orders {
     })
   }
 
+  // 同一个动作第二次确认才提交；提交成功后按身份重取详情，不直接猜订单新状态。
   mutate(label: string, action: () => Promise<void>): void {
     if (this.confirming !== label) { this.confirming = label; return }
     this.ui.run(async () => {
@@ -51,6 +53,7 @@ export struct Orders {
     })
   }
 
+  // 排队只凭 request_id 查进度；出现 order_id 后才提供查看订单入口。
   @Builder
   queuePanel() {
     Row({ space: 8 }) {
