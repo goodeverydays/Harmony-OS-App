@@ -1,3 +1,5 @@
 *.sh text eol=lf
 delivery/mall text eol=lf
 server/migrations/*.sql text eol=lf
+# Node 夹具依赖 ArkTS 源码中的 LF 分隔；Windows 检出也保持一致。
+app/entry/src/main/ets/**/*.ets text eol=lf

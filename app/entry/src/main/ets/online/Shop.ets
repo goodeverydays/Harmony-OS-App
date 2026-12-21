@@ -1,6 +1,5 @@
 import { Client, ApiError } from './Client'
-import type { GuideQuery, GuideResult } from './Models'
-import { GuideGate } from './Guide'
+import { GuideQuery, GuideResult } from './Models'
 import { Address, Cart, CartLine, Listing, Order, Parcel, Product, ProductNotes, Purchase, Quote, Receipt, Summary, Trail } from './Models'
 
 interface ReviewEmailRequest { email: string }
@@ -21,6 +20,8 @@ export function positive(value: string): number {
   return Number(value)
 }
 
+// 把当前选中项和购物车版本做成待确认快照；这一步不请求，也不锁库存。
+// 客户端校验只用于提前发现问题，最终价格、库存及订单归属由服务端校验。
 export function preview(cart: Cart, address: number): Purchase {
   const draft = new Purchase()
   draft.address_id = address
@@ -39,6 +40,7 @@ export function preview(cart: Cart, address: number): Purchase {
   return draft
 }
 
+// 业务 API 薄封装：在这里找动词、路径与 JSON 字段，在 Client 找通用传输与会话。
 export class Shop extends Client {
   products(q: string, category: string, before: number = 0): Promise<Product[]> {
     const path = this.who.role === 'seller' ? '/seller/products' : '/products'
@@ -46,6 +48,7 @@ export class Shop extends Client {
       '&category=' + encodeURIComponent(category.trim()) + (before ? '&before=' + before : ''))
   }
 
+  // “点开详情”同时记录浏览历史，不能当作纯 GET 探测使用。
   async view(id: number): Promise<Product> {
     const product = await this.request<Product>('GET', '/products/' + id)
     await this.request<void>('POST', '/buyer/recent/' + id)
@@ -88,6 +91,7 @@ export class Shop extends Client {
 
   cart(): Promise<Cart> { return this.request<Cart>('GET', '/buyer/cart') }
 
+  // 仅修改勾选状态时，省略数量字段；不是把数量上传为 0。
   update(id: number, quantity: number, selected: boolean): Promise<void> {
     const data: CartEdit = { selected: selected }
     if (quantity > 0) { data.quantity = quantity }
@@ -107,6 +111,7 @@ export class Shop extends Client {
     return this.request<void>('POST', '/buyer/cart/batch', JSON.stringify(data))
   }
 
+  // 普通结算返回订单号；排队提交返回凭证号。两者复用同一种快照和幂等请求头。
   async checkout(draft: Purchase, key: string): Promise<number> {
     const result = await this.request<Purchased>('POST', '/buyer/orders', JSON.stringify(draft), key)
     return result.order_id
@@ -131,48 +136,8 @@ export class Shop extends Client {
     return this.request<void>('POST', '/buyer/orders/' + id + '/seller-orders/' + child + '/receive')
   }
 
-  private guideGate: GuideGate = new GuideGate()
-  private guideInFlight: boolean = false
-
-  guidePending(): boolean { return this.guideInFlight }
-  guideUntil(): number { return this.guideGate.until }
-  canStartGuide(ai: boolean): boolean {
-    return !this.guideInFlight && this.guideGate.allows(ai)
-  }
-  readonly guideListeners: Set<() => void> = new Set<() => void>()
-
-  protected advanceSession(): number {
-    const generation = super.advanceSession()
-    this.guideGate = new GuideGate()
-    this.notifyGuide()
-    return generation
-  }
-
-  private notifyGuide(): void {
-    this.guideListeners.forEach((refresh: () => void) => refresh())
-  }
-
-  async guide(body: GuideQuery): Promise<GuideResult> {
-    const gate = this.guideGate
-    const ai = body.semantic
-    if (!this.canStartGuide(ai) || !gate.start(ai)) { throw new ApiError(0, 'guide_busy') }
-    this.guideInFlight = true
-    let retry = 0
-    try {
-      this.notifyGuide()
-      const result = await this.request<GuideResult>('POST', '/buyer/guide', JSON.stringify(body))
-      retry = result.retry_after_seconds
-      return result
-    } catch (e) {
-      if (e instanceof ApiError) { retry = e.retryAfterSeconds }
-      throw (e instanceof ApiError ? e : new ApiError(0, 'guide'))
-    } finally {
-      gate.finish(ai, retry)
-      // A session change resets cooling state, but never releases the
-      // outstanding transport until it actually finishes.
-      this.guideInFlight = false
-      this.notifyGuide()
-    }
+  guide(body: GuideQuery): Promise<GuideResult> {
+    return this.request<GuideResult>('POST', '/buyer/guide', JSON.stringify(body))
   }
 
   async saveProduct(id: number, listing: Listing): Promise<number> {
@@ -202,6 +167,7 @@ export class Shop extends Client {
     return this.request<Object>('GET', this.target(kind, id))
   }
 
+  // 邮箱查找只适用于买家、卖家，邮箱放请求体，不放入地址栏路径或查询串。
   accountByEmail(kind: string, email: string): Promise<Object> {
     const value = email.trim()
     if (!['buyer', 'seller'].includes(kind) || !value.includes('@')) {

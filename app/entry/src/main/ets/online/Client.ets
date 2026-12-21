@@ -1,6 +1,5 @@
 import { BACKEND_CA_PEM, BACKEND_ORIGIN } from './BackendConfig'
 import { http } from '@kit.NetworkKit'
-import { retryHeader, retrySeconds } from './Guide'
 
 export class Identity {
   id: number = 0
@@ -20,13 +19,11 @@ interface RegisterRequest { email: string; password: string; code: string; invit
 
 interface Failure {
   error: string
-  retry_after_seconds: number
 }
 
 export class ApiError extends Error {
   status: number
   code: string
-  retryAfterSeconds: number = 0
 
   constructor(status: number, code: string) {
     super(code)
@@ -35,6 +32,7 @@ export class ApiError extends Error {
   }
 }
 
+// 固定 HTTPS 源地址，再追加统一的 API 版本前缀；不把页面输入拼成服务地址。
 export function endpoint(origin: string): string {
   const clean = origin.trim().replace(/\/$/, '')
   if (!/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?$/.test(clean)) {
@@ -43,6 +41,7 @@ export function endpoint(origin: string): string {
   return clean + '/api/v1'
 }
 
+// 把网络错误或业务码转成用户提示；不直接展示原始响应体。
 export function explain(e: Error): string {
   if (!(e instanceof ApiError)) { return '连接或响应异常，请核对 HTTPS 地址和证书' }
   if (e.code === 'origin') { return '服务地址配置错误，请联系维护者' }
@@ -61,8 +60,8 @@ export function explain(e: Error): string {
   return '服务暂时不可用。请先查询结果，再决定是否重试'
 }
 
-// A client belongs to a single foreground session. No persisted token or
-// automatic retries of writes. The origin is fixed for the session lifetime.
+// 一个 Client 对应一次前台会话，令牌只放内存。
+// 有令牌时不允许更换源地址；本层不自动重试写请求。
 export class Client {
   private base: string = ''
   private token: string = ''
@@ -70,23 +69,21 @@ export class Client {
   who: Identity = new Identity()
   onClear: () => void = () => {}
 
-  get sessionGeneration(): number { return this.generation }
-  protected advanceSession(): number { return ++this.generation }
-
   configure(origin: string): void {
     if (this.token !== '') { throw new ApiError(0, 'changed') }
     this.base = endpoint(origin)
-    this.advanceSession()
+    this.generation++
   }
 
   private clear(): void {
+    this.generation++
     this.token = ''
     this.who = new Identity()
-    this.advanceSession()
     this.onClear()
   }
 
   async request<T>(method: string, path: string, body: string = '', key: string = ''): Promise<T> {
+    // 切换会话会让代数递增，拒绝把之前身份的迟到响应写进新页面。
     const generation = this.generation
     if (!this.base || !path.startsWith('/')) { throw new ApiError(0, 'origin') }
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -101,6 +98,7 @@ export class Client {
       method: verb, header: headers, expectDataType: http.HttpDataType.STRING,
       usingCache: false, connectTimeout: 5000, readTimeout: 10000
     }
+    // 只有请求匹配预设服务时才使用随包公开 CA，不将试运行的信任材料套到其他地址。
     if (BACKEND_CA_PEM && this.base === endpoint(BACKEND_ORIGIN)) { options.caData = BACKEND_CA_PEM }
     if (body.length > 0) { options.extraData = body }
     const transport = http.createHttp()
@@ -108,22 +106,15 @@ export class Client {
       const response = await transport.request(this.base + path, options)
       if (generation !== this.generation) { throw new ApiError(0, 'changed') }
       const status = response.responseCode
+      // 只有已带令牌时才把 401 当作该会话失效；未登录的 401 仍作为登录错误处理。
       if (status === 401 && this.token) { this.clear() }
       const text = typeof response.result === 'string' ? response.result : ''
       if (status < 200 || status >= 300) {
-        if (path === '/buyer/guide') {
-          const failure = new ApiError(status, 'guide')
-          if (status === 429) {
-            let seconds = 0
-            try { seconds = retrySeconds((JSON.parse(text) as Failure).retry_after_seconds) } catch (_) {}
-            failure.retryAfterSeconds = Math.max(seconds, retryHeader(response.header))
-          }
-          throw failure
-        }
         let reason = ''
         try { reason = (JSON.parse(text) as Failure).error } catch (_) { reason = 'response' }
         throw new ApiError(status, reason)
       }
+      // 允许 204 等空成功响应；as T 是类型约定，不会运行时验证 JSON 结构。
       return JSON.parse(text || '{}') as T
     } finally {
       transport.destroy()
@@ -151,8 +142,9 @@ export class Client {
     const body: LoginRequest = { email: email.trim(), password: password }
     const grant = await this.request<Grant>('POST', this.authPath(role, 'login'), JSON.stringify(body))
     if (role !== grant.role || !grant.access_token) { throw new ApiError(401, 'identity') }
+    // 只收到 token 不算进入工作区；接下来要核对服务端的角色、状态和编号。
     this.token = grant.access_token
-    const generation = this.advanceSession()
+    const generation = ++this.generation
     try {
       const me = await this.request<Identity>('GET', '/' + role + '/me')
       if (me.role !== role || me.status !== 'active' || !me.id) { throw new ApiError(401, 'identity') }
@@ -164,6 +156,7 @@ export class Client {
     }
   }
 
+  // 即使服务端注销请求失败，也清掉仍属于本次会话的本地状态。
   async logout(): Promise<void> {
     const generation = this.generation
     try {

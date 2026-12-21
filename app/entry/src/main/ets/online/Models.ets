@@ -1,3 +1,4 @@
+// 在线 API 的数据形状，字段名跟随 JSON；与旧版 SQLite 的 util/Models 独立。
 export class Listing {
   name: string = ''
   description: string = ''
@@ -45,6 +46,7 @@ export class Purchase {
   cart_version: number = 0
   items: Quote[] = []
 }
+// 排队凭证和正式订单是不同数据：有 request_id 不等于已有 order_id。
 export class Receipt {
   request_id: number = 0
   state: string = ''
@@ -61,6 +63,7 @@ export class Moment {
   event: string = ''
   at: string = ''
 }
+// 一个主单可含不同店铺的子单，物流、状态与事件各按子单显示。
 export class Parcel {
   id: number = 0
   seller_id: number = 0
@@ -103,6 +106,7 @@ export class GuideFilters {
   max_cents: number = 0
   cheapest: boolean = false
 }
+// products、filters 与 mode 为旧版也提供的字段；新版另给选品状态和来源。
 export class GuideResult {
   products: Product[] = []
   filters: GuideFilters = new GuideFilters()
@@ -123,6 +127,7 @@ export class Trail {
   records: Audit[] = []
 }
 
+// 接口以整数分传输金额，在展示层才换算为带两位小数的元。
 export function price(cents: number): string {
   return '¥' + (cents / 100).toFixed(2)
 }

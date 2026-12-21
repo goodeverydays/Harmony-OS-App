@@ -2,11 +2,24 @@ import { Shop } from './Shop'
 import { explain } from './Client'
 import { Parcel, price, displayTime, eventName, Line, Moment, statusName } from './Models'
 
-export const ink: string = '#12383A'
-export const teal: string = '#08685C'
-export const muted: string = '#536A6B'
-export const accent: string = '#AF4627'
+// Shared presentation palette for the online storefront and role workspaces.
+export const canvas: string = '#F5F1E9'
+export const surface: string = '#FFFEFA'
+export const ink: string = '#20362F'
+export const teal: string = '#155344'
+export const muted: string = '#53645C'
+export const accent: string = '#994225'
+export const line: string = '#E3DBCE'
+export const fieldBorder: string = '#829085'
+export const fieldSurface: string = '#FAF8F2'
+export const tinted: string = '#E5EEE6'
+export const hero: string = '#143E34'
+export const heroText: string = '#D4E8DA'
+export const brass: string = '#D4AD68'
+export const noticeSurface: string = '#F8EBD3'
+export const warningBorder: string = '#E8D4AF'
 
+// 工作区共享的可观察状态；组件自己的搜索词、表单输入仍由各组件管理。
 @Observed
 export class Screen {
   api: Shop = new Shop()
@@ -18,6 +31,8 @@ export class Screen {
   orderId: number = 0
   productId: number = 0
 
+  // 避免界面动作重叠，同时集中设置忙碌状态和用户提示。
+  // 这不是服务端幂等机制：结算仍要走独立的请求键。
   async run(task: () => Promise<void>): Promise<void> {
     if (this.busy) { return }
     this.busy = true
@@ -27,24 +42,16 @@ export class Screen {
     } catch (e) {
       this.notice = explain(e as Error)
     } finally {
-      this.reconcileSession()
+      // Reset through the observed instance so the previous workspace is
+      // unmounted even when the server revoked the token during a request.
+      if (this.role && !this.api.who.id) {
+        this.role = ''
+        this.tab = '逛逛'
+        this.receiptId = ''
+        this.orderId = 0
+        this.productId = 0
+      }
       this.busy = false
-    }
-  }
-
-  guideExpired(api: Shop, generation: number): void {
-    if (this.api !== api || api.sessionGeneration !== generation + 1 || api.who.id) { return }
-    this.reconcileSession()
-    this.notice = '登录信息无效或会话已结束，请重新登录'
-  }
-
-  private reconcileSession(): void {
-    if (this.role && !this.api.who.id) {
-      this.role = ''
-      this.tab = '逛逛'
-      this.receiptId = ''
-      this.orderId = 0
-      this.productId = 0
     }
   }
 
@@ -54,6 +61,7 @@ export class Screen {
   }
 }
 
+// 组件只统一按钮外观和回调入口；传入的 execute 决定具体业务动作。
 @Component
 export struct Action {
   @Prop label: string
@@ -63,16 +71,17 @@ export struct Action {
 
   build() {
     Button(this.label, { type: ButtonType.Normal })
-      .height(40).borderRadius(12).fontSize(14).padding({ left: 14, right: 14 })
-      .fontColor(this.quiet ? ink : Color.White)
-      .backgroundColor(this.danger ? accent : (this.quiet ? '#E1EFEB' : teal))
+      .constraintSize({ minHeight: 44 }).borderRadius(11).fontSize(14).fontWeight(FontWeight.Medium)
+      .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+      .fontColor(this.danger || !this.quiet ? Color.White : teal)
+      .backgroundColor(this.danger ? accent : (this.quiet ? tinted : teal))
       .onClick(() => this.execute())
   }
 }
 
 @Component
 export struct ParcelCard {
-  // Order reloads replace this snapshot; keep the card in sync with the parent.
+  // 订单刷新会替换子单快照；用 @Prop 接收新数据，不在卡片内复制订单状态。
   @Prop item: Parcel = new Parcel()
   openProduct?: (id: number) => void
 
@@ -97,13 +106,13 @@ export struct ParcelCard {
       if (this.item.tracking) {
         Text('物流单号  ' + this.item.tracking).fontSize(14).fontColor(muted)
       }
-      Divider()
+      Divider().color(line)
       ForEach(this.item.timeline, (event: Moment) => {
         Text('●  ' + eventName(event.event) + '    ' + displayTime(event.at)).fontColor(teal).fontSize(13)
       })
       if (this.item.status === 'invalid') {
         Text('此子单已失效。模拟付款记录保留，未发生真实退款。').fontSize(14).fontColor(accent)
       }
-    }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor(Color.White).borderRadius(16)
+    }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor(surface).borderRadius(16).border({ width: 1, color: line })
   }
 }
