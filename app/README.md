@@ -6,7 +6,7 @@ HarmonyOS NEXT，ArkTS / ArkUI，SDK 6.0.0（API 20）。应用只注册 `pages/
 
 ## 公网模拟器验收（本功能分支）
 
-用 DevEco Studio 打开 `app/`，选择 `entry/default` 和兼容的鸿蒙模拟器运行，或直接安装已交付的公网 HAP。应用默认访问 `https://47.115.223.178:19443`，不需要 SSH、手填地址或自行安装 CA。仓库仅包含试运行的公开 CA 证书，不包含私钥或凭据。可登录买家、卖家或已有的测试管理员账号，不用 SSH。管理员创建仍需内部邀请码并经私有入口，公网导购仅规则模式。
+用 DevEco Studio 打开 `app/`，选择 `entry/default` 和兼容的鸿蒙模拟器运行，或直接安装已交付的公网 HAP。应用默认访问 `https://47.115.223.178:19443`，不需要 SSH、手填地址或自行安装 CA。仓库仅包含试运行的公开 CA 证书，不包含私钥或凭据。可登录买家、卖家或已有的测试管理员账号，不用 SSH。公网「管理员邀请码注册」会显示如何取得受限入口，不采集邀请码或发送注册验证码；已有管理员仍从公网登录。公网导购仅规则模式。
 
 下文为维护者的独立开发环境与验收说明。
 
@@ -19,6 +19,10 @@ HarmonyOS NEXT，ArkTS / ArkUI，SDK 6.0.0（API 20）。应用只注册 `pages/
 
 [华为工具链版本表](https://developer.huawei.com/consumer/en/doc/harmonyos-releases/deveco-studio-new-features-600/) · [DevEco Studio 安装](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-software-install) · [Network Kit HTTP 请求](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/http-request/)
 
+### 管理员邀请码注册（仅受限构建）
+
+公网边缘不开放管理员验证码和注册路由。要在获授权的环境验证邀请登记，请创建独立构建副本，在 `BackendConfig.ets` 中将 `BACKEND_ORIGIN` 与 `BACKEND_ADMIN_SIGNUP_ORIGIN` 同时指向同一个受限、证书验证正常的 HTTPS 源地址；不要改 `PUBLIC_PILOT_ORIGIN`，不要将这些路由发布到公网。两项不一致、不是 HTTPS 或使用默认公网地址时，客户端保留提示，不会开放管理员登记表单。邀请码由维护者另行签发，正式登记仍由服务端校验邮箱验证码和一次性邀请码；不要将邀请码、证书私钥或账号信息打包进客户端。
+
 ## 按角色验收
 
 - 登录时选定身份。注册用独立 `.test` 邮箱，验证码在开发机的 Mailpit 查看。买家和卖家不需要邀请，管理员还需维护者按服务端说明签发的单次邀请。登录成功后客户端再读对应角色的 `/me`，校验角色与状态。令牌仅在内存中保留。切换身份先退出，401 会清空会话和页面状态。
@@ -28,6 +32,8 @@ HarmonyOS NEXT，ArkTS / ArkUI，SDK 6.0.0（API 20）。应用只注册 `pages/
 - 管理员可按编号或完整邮箱查询买家、卖家，结果显示完整邮箱；商品和订单仍按编号查询。邮箱精确匹配，不进入地址栏或审计原因。封禁、解封及平台下架需要原因和二次确认。按同一编号查看审计。检查失效子单、未受影响子单和已完成历史。模拟支付不会真实扣款，失效也不代表实际退款。
 
 ## 主机回归
+
+仅验证管理员入口及表单处理可运行 `node --test app/tests/admin-enrollment.test.mjs`。该测试模拟 HTTP，不连接商城或邮箱，不创建真实账号。
 
 在仓库根目录启动隔离 Compose 后，使用 Node.js 24、Python 3、OpenSSL 和 Docker Compose v2 运行以下命令。避免并发运行其他会停启容器的验收脚本。
 

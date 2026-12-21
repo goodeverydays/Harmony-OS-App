@@ -20,6 +20,8 @@ function handlers(text) {
     .replace(/@(Entry|Component|Observed|State|ObjectLink|Prop)\b/g,'')
     .replace(/^struct OnlinePage/m,'export class OnlinePage')
     .replace(/export struct /g,'export class ')
+    // GuideQuery is an ArkTS interface imported without an explicit type qualifier.
+    .replace(/(^import \{\s*)GuideQuery,\s*/gm, '$1')
     .replace('new Scroller()','null')
 }
 const tmp = mkdtempSync(join(tmpdir(), 'mall-tls-'))
@@ -66,7 +68,7 @@ globalThis.testNetworkKit=http
 const hooks=registerHooks({
   resolve(specifier,context,next){
     if(isApp(context.parentURL)){
-      if(specifier==='@kit.ArkTS')return {url:'data:text/javascript,import {randomUUID} from \'node:crypto\';export const util={generateRandomUUID:randomUUID}',shortCircuit:true}
+      if(specifier==='@kit.ArkTS')return {url:'data:text/javascript,import {randomUUID} from \'node:crypto\';export const util={generateRandomUUID:randomUUID};export const url={URL:{parseURL:(value)=>new URL(value)}}',shortCircuit:true}
       if(specifier==='@kit.NetworkKit')return {url:'data:text/javascript,export const http=globalThis.testNetworkKit',shortCircuit:true}
       if(specifier.startsWith('.'))return next(new URL(specifier+'.ets',context.parentURL).href,context)
     }

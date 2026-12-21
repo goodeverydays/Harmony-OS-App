@@ -1,4 +1,5 @@
 import { BACKEND_ORIGIN } from '../online/BackendConfig'
+import { ADMIN_SIGNUP_NOTICE, canEnrollAdmin } from '../online/AdminEnrollment'
 import {
   Screen, Action, ink, teal, muted, canvas, surface, line, fieldBorder, fieldSurface, tinted,
   hero, heroText, brass, noticeSurface, warningBorder
@@ -37,13 +38,44 @@ struct OnlinePage {
   private choose(role: string): void {
     this.forget()
     this.email = ''
+    if (role === 'admin' || this.role === 'admin') { this.signup = false }
     this.role = role
-    if (role === 'admin') { this.signup = false }
     this.ui.notice = ''
+  }
+
+  private signupActionLabel(): string {
+    if (this.signup) { return '已有账号，去登录' }
+    return this.role === 'admin' ? '管理员邀请码注册' : '创建账号'
+  }
+
+  private toggleSignup(): void {
+    this.forget()
+    this.ui.notice = ''
+    // 默认公网包显示登记说明，只有明确配置的受限构建才进入管理员表单。
+    if (!this.signup && this.role === 'admin' && !canEnrollAdmin(this.origin)) {
+      this.ui.notice = ADMIN_SIGNUP_NOTICE
+      return
+    }
+    this.signup = !this.signup
+  }
+
+  private checkSignup(): boolean {
+    if (this.role !== 'admin') { return true }
+    if (!canEnrollAdmin(this.origin)) {
+      this.ui.notice = ADMIN_SIGNUP_NOTICE
+      return false
+    }
+    // 先阻止空邀请码，避免无效提交消耗邮箱验证码。
+    if (!this.invite.trim()) {
+      this.ui.notice = '请先输入内部一次性邀请码'
+      return false
+    }
+    return true
   }
 
   private send(): void {
     this.ui.run(async () => {
+      if (!this.checkSignup()) { return }
       this.ui.api.configure(this.origin)
       await this.ui.api.sendCode(this.role, this.email)
       this.ui.notice = '请查收对应角色的验证码，5 分钟内有效'
@@ -53,6 +85,7 @@ struct OnlinePage {
   // 注册完成先回登录；只有 Client.login 完成令牌与身份核对后才进入工作区。
   private submit(): void {
     this.ui.run(async () => {
+      if (this.signup && !this.checkSignup()) { return }
       this.ui.api.configure(this.origin)
       if (this.signup) {
         await this.ui.api.register(this.role, this.email, this.password, this.code, this.invite)
@@ -81,7 +114,8 @@ struct OnlinePage {
   @Builder
   login() {
     Column({ space: 16 }) {
-      Text(this.signup ? '创建账号' : '登录商城').fontSize(29).fontWeight(FontWeight.Bold).fontColor(ink)
+      Text(this.signup ? (this.role === 'admin' ? '管理员邀请码注册' : '创建账号') : '登录商城')
+        .fontSize(29).fontWeight(FontWeight.Bold).fontColor(ink)
       Row({ space: 8 }) {
         ForEach(this.names, (name: string, i: number) => {
           Action({ label: name, quiet: this.role !== this.roles[i], execute: () => this.choose(this.roles[i]) }).layoutWeight(1)
@@ -98,6 +132,13 @@ struct OnlinePage {
         .type(InputType.Password)
         .enableAutoFill(false).onChange((v: string) => { this.password = v })
       if (this.signup) {
+        if (this.role === 'admin') {
+          TextInput({ text: this.invite, placeholder: '内部一次性邀请码' })
+            .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+            .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+            .type(InputType.Password)
+            .enableAutoFill(false).onChange((v: string) => { this.invite = v })
+        }
         Row({ space: 8 }) {
           TextInput({ text: this.code, placeholder: '邮箱验证码' })
             .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
@@ -106,25 +147,12 @@ struct OnlinePage {
             .layoutWeight(1).onChange((v: string) => { this.code = v })
           Action({ label: '发送验证码', quiet: true, execute: () => this.send() })
         }
-        if (this.role === 'admin') {
-          TextInput({ text: this.invite, placeholder: '内部一次性邀请码' })
-            .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
-            .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
-            .type(InputType.Password)
-            .enableAutoFill(false).onChange((v: string) => { this.invite = v })
-        }
       }
       Button(this.signup ? '完成注册' : '登录').width('100%').constraintSize({ minHeight: 50 }).borderRadius(12).fontSize(16)
         .fontWeight(FontWeight.Medium).fontColor(Color.White).backgroundColor(teal)
         .onClick(() => this.submit())
-      if (this.role !== 'admin') {
-        Button(this.signup ? '已有账号，去登录' : '创建账号').width('100%').constraintSize({ minHeight: 44 }).fontSize(14).fontColor(teal)
-          .backgroundColor(tinted).borderRadius(11).onClick(() => {
-            this.forget()
-            this.ui.notice = ''
-            this.signup = !this.signup
-          })
-      }
+      Button(this.signupActionLabel()).width('100%').constraintSize({ minHeight: 44 }).fontSize(14).fontColor(teal)
+        .backgroundColor(tinted).borderRadius(11).onClick(() => this.toggleSignup())
     }.padding({ left: 20, right: 20, top: 22, bottom: 18 }).borderRadius(20).width('100%')
       .alignItems(HorizontalAlign.Start).backgroundColor(surface).border({ width: 1, color: line })
   }
