@@ -1,5 +1,5 @@
 import { Listing, Product, Audit, price, statusName, displayTime } from './Models'
-import { Screen, Action, ink, muted, accent } from './Screen'
+import { Screen, Action, ink, muted, accent, teal, surface, line, fieldSurface, fieldBorder, tinted } from './Screen'
 import { positive } from './Shop'
 import { ApiError } from './Client'
 
@@ -55,22 +55,40 @@ export struct SellerCatalog {
   }
 
   build() {
-    Column({ space: 12 }) {
+    Column({ space: 14 }) {
       if (this.editing) {
-        Text(this.editingProductId ? '编辑商品 #' + this.editingProductId : '新建商品草稿').fontColor(ink).fontSize(21)
-        TextInput({ text: this.name, placeholder: '商品名称' }).maxLength(100).onChange((v: string) => { this.name = v })
-        TextInput({ text: this.category, placeholder: '分类' }).maxLength(40).onChange((v: string) => { this.category = v })
-        TextArea({ text: this.description, placeholder: '商品描述' }).maxLength(2000)
-          .onChange((v: string) => { this.description = v })
-        Text('单价（元）').fontColor(muted)
-        TextInput({ text: this.amount, placeholder: '最多两位小数' }).type(InputType.NUMBER_DECIMAL)
-          .onChange((v: string) => { this.amount = v })
-        Text('可售库存（件）').fontColor(muted)
-        TextInput({ text: this.stock }).type(InputType.Number).onChange((v: string) => { this.stock = v })
-        Row({ space: 10 }) {
-          Action({ label: '保存', execute: () => this.save() })
-          Action({ label: '取消', quiet: true, execute: () => { this.editing = false } })
-        }
+        Column({ space: 11 }) {
+          Text(this.editingProductId ? '编辑商品 #' + this.editingProductId : '新建商品草稿').fontColor(ink).fontSize(22).fontWeight(FontWeight.Bold)
+          TextInput({ text: this.name, placeholder: '商品名称' })
+            .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+            .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+            .maxLength(100).onChange((v: string) => { this.name = v })
+          TextInput({ text: this.category, placeholder: '分类' })
+            .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+            .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+            .maxLength(40).onChange((v: string) => { this.category = v })
+          TextArea({ text: this.description, placeholder: '商品描述' })
+            .constraintSize({ minHeight: 76 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+            .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+            .maxLength(2000)
+            .onChange((v: string) => { this.description = v })
+          Text('单价（元）').fontColor(muted)
+          TextInput({ text: this.amount, placeholder: '最多两位小数' })
+            .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+            .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+            .type(InputType.NUMBER_DECIMAL)
+            .onChange((v: string) => { this.amount = v })
+          Text('可售库存（件）').fontColor(muted)
+          TextInput({ text: this.stock })
+            .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+            .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+            .type(InputType.Number).onChange((v: string) => { this.stock = v })
+          Row({ space: 10 }) {
+            Action({ label: '保存', execute: () => this.save() })
+            Action({ label: '取消', quiet: true, execute: () => { this.editing = false } })
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(14)
+          .backgroundColor(surface).borderRadius(16).border({ width: 1, color: line })
       } else {
         Row({ space: 10 }) {
           Action({ label: '＋ 新商品', execute: () => this.edit(new Product()) })
@@ -91,7 +109,7 @@ export struct SellerCatalog {
                 } })
               }
             }
-          }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor(Color.White).borderRadius(16)
+          }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor(surface).border({ width: 1, color: line }).borderRadius(16)
         })
         if (this.more) { Action({ label: '更多商品', execute: () => this.load(true) }) }
       }
@@ -170,56 +188,66 @@ export struct AdminDesk {
   }
 
   build() {
-    Column({ space: 12 }) {
-      Text('审核查询').fontColor(ink).fontSize(22).fontWeight(FontWeight.Bold)
-      Row({ space: 6 }) {
-        ForEach(this.labels, (name: string, i: number) => {
-          Action({ label: name, quiet: this.kind !== this.kinds[i], execute: () => {
-            this.reset()
-            this.numberText = ''
-            this.kind = this.kinds[i]
-          } })
-        })
-      }
-      Row({ space: 8 }) {
-        TextInput({ text: this.numberText, placeholder: ['buyer', 'seller'].includes(this.kind) ? '输入编号或完整邮箱' : '输入准确编号' })
-          .type(['buyer', 'seller'].includes(this.kind) ? InputType.Normal : InputType.Number).maxLength(254)
-          .onChange((v: string) => { this.reset(); this.numberText = v }).layoutWeight(1)
-        Action({ label: '查询', execute: () => this.query() })
-      }
+    Column({ space: 14 }) {
+      Column({ space: 11 }) {
+        Text('审核查询').fontColor(ink).fontSize(22).fontWeight(FontWeight.Bold)
+        Row({ space: 6 }) {
+          ForEach(this.labels, (name: string, i: number) => {
+            Action({ label: name, quiet: this.kind !== this.kinds[i], execute: () => {
+              this.reset()
+              this.numberText = ''
+              this.kind = this.kinds[i]
+            } }).layoutWeight(1)
+          })
+        }.width('100%')
+        Row({ space: 8 }) {
+          TextInput({ text: this.numberText, placeholder: ['buyer', 'seller'].includes(this.kind) ? '输入编号或完整邮箱' : '输入准确编号' })
+            .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+            .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+            .type(['buyer', 'seller'].includes(this.kind) ? InputType.Normal : InputType.Number).maxLength(254)
+            .onChange((v: string) => { this.reset(); this.numberText = v }).layoutWeight(1)
+          Action({ label: '查询', execute: () => this.query() })
+        }.width('100%')
+      }.width('100%').alignItems(HorizontalAlign.Start).padding(14)
+        .backgroundColor(surface).borderRadius(16).border({ width: 1, color: line })
       if (this.summary.id > 0) {
-        Text('#' + this.summary.id + '   ·   ' + statusName(this.summary.status)).fontColor(ink).fontSize(20)
-        if (this.kind === 'order') {
-          Text('买家 #' + this.summary.buyer_id + '   ·   ' + price(this.summary.total_cents)).fontColor(ink)
-          ForEach(this.summary.seller_orders, (row: StoreSummary) => {
-            Text('子单 #' + row.id + '   店铺 ' + row.seller_id + '   ' + price(row.total_cents) +
-              '   ' + statusName(row.status)).fontColor(muted)
-          })
-        } else if (this.kind === 'product') {
-          Text('店铺 ' + this.summary.seller_id + '   ·   ' + price(this.summary.price_cents) +
-            '   ·   库存 ' + this.summary.stock).fontColor(ink)
-        } else {
-          Text(this.summary.email || this.summary.masked_email).fontColor(muted)
-        }
-        if (this.kind !== 'order' && this.summary.status !== 'blocked') {
-          TextArea({ text: this.reason, placeholder: '操作原因（必填，勿含联系方式）' })
-            .maxLength(200).onChange((v: string) => { this.reason = v; this.confirm = false })
-          if (this.confirm) {
-            Text('请核对编号和原因。封禁会影响尚未完成的订单。').fontColor(accent)
+        Column({ space: 10 }) {
+          Text('#' + this.summary.id + '   ·   ' + statusName(this.summary.status)).fontColor(ink).fontSize(20)
+          if (this.kind === 'order') {
+            Text('买家 #' + this.summary.buyer_id + '   ·   ' + price(this.summary.total_cents)).fontColor(ink)
+            ForEach(this.summary.seller_orders, (row: StoreSummary) => {
+              Text('子单 #' + row.id + '   店铺 ' + row.seller_id + '   ' + price(row.total_cents) +
+                '   ' + statusName(row.status)).fontColor(muted)
+            })
+          } else if (this.kind === 'product') {
+            Text('店铺 ' + this.summary.seller_id + '   ·   ' + price(this.summary.price_cents) +
+              '   ·   库存 ' + this.summary.stock).fontColor(ink)
+          } else {
+            Text(this.summary.email || this.summary.masked_email).fontColor(muted)
           }
-          Action({ label: (this.confirm ? '确认' : '') + this.actionLabel(), danger: true,
-            execute: () => this.apply() }).enabled(this.reason.trim().length > 0)
-        }
-        Action({ label: '查看操作审计', quiet: true, execute: () => {
-          this.ui.run(async () => {
-            this.logs = (await this.ui.api.audit(this.kind, this.summary.id)).records
-          })
-        } })
+          if (this.kind !== 'order' && this.summary.status !== 'blocked') {
+            TextArea({ text: this.reason, placeholder: '操作原因（必填，勿含联系方式）' })
+              .constraintSize({ minHeight: 76 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+              .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+              .maxLength(200).onChange((v: string) => { this.reason = v; this.confirm = false })
+            if (this.confirm) {
+              Text('请核对编号和原因。封禁会影响尚未完成的订单。').fontColor(accent)
+            }
+            Action({ label: (this.confirm ? '确认' : '') + this.actionLabel(), danger: true,
+              execute: () => this.apply() }).enabled(this.reason.trim().length > 0)
+          }
+          Action({ label: '查看操作审计', quiet: true, execute: () => {
+            this.ui.run(async () => {
+              this.logs = (await this.ui.api.audit(this.kind, this.summary.id)).records
+            })
+          } })
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(14)
+          .backgroundColor(tinted).borderRadius(16)
         ForEach(this.logs, (row: Audit) => {
           Column({ space: 6 }) {
             Text(displayTime(row.created_at) + '   管理员 #' + row.admin_id).fontColor(muted).fontSize(13)
             Text(row.action + '  ·  ' + row.reason).fontColor(ink)
-          }.alignItems(HorizontalAlign.Start).padding(12).width('100%').backgroundColor(Color.White).borderRadius(12)
+          }.alignItems(HorizontalAlign.Start).padding(12).width('100%').backgroundColor(surface).border({ width: 1, color: line }).borderRadius(12)
         })
       }
     }.width('100%').alignItems(HorizontalAlign.Start)

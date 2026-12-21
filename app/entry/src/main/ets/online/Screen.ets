@@ -2,10 +2,22 @@ import { Shop } from './Shop'
 import { explain } from './Client'
 import { Parcel, price, displayTime, eventName, Line, Moment, statusName } from './Models'
 
-export const ink: string = '#12383A'
-export const teal: string = '#08685C'
-export const muted: string = '#536A6B'
-export const accent: string = '#AF4627'
+// Shared presentation palette for the online storefront and role workspaces.
+export const canvas: string = '#F5F1E9'
+export const surface: string = '#FFFEFA'
+export const ink: string = '#20362F'
+export const teal: string = '#155344'
+export const muted: string = '#53645C'
+export const accent: string = '#994225'
+export const line: string = '#E3DBCE'
+export const fieldBorder: string = '#829085'
+export const fieldSurface: string = '#FAF8F2'
+export const tinted: string = '#E5EEE6'
+export const hero: string = '#143E34'
+export const heroText: string = '#D4E8DA'
+export const brass: string = '#D4AD68'
+export const noticeSurface: string = '#F8EBD3'
+export const warningBorder: string = '#E8D4AF'
 
 @Observed
 export class Screen {
@@ -55,9 +67,10 @@ export struct Action {
 
   build() {
     Button(this.label, { type: ButtonType.Normal })
-      .height(40).borderRadius(12).fontSize(14).padding({ left: 14, right: 14 })
-      .fontColor(this.quiet ? ink : Color.White)
-      .backgroundColor(this.danger ? accent : (this.quiet ? '#E1EFEB' : teal))
+      .constraintSize({ minHeight: 44 }).borderRadius(11).fontSize(14).fontWeight(FontWeight.Medium)
+      .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+      .fontColor(this.danger || !this.quiet ? Color.White : teal)
+      .backgroundColor(this.danger ? accent : (this.quiet ? tinted : teal))
       .onClick(() => this.execute())
   }
 }
@@ -89,13 +102,13 @@ export struct ParcelCard {
       if (this.item.tracking) {
         Text('物流单号  ' + this.item.tracking).fontSize(14).fontColor(muted)
       }
-      Divider()
+      Divider().color(line)
       ForEach(this.item.timeline, (event: Moment) => {
         Text('●  ' + eventName(event.event) + '    ' + displayTime(event.at)).fontColor(teal).fontSize(13)
       })
       if (this.item.status === 'invalid') {
         Text('此子单已失效。模拟付款记录保留，未发生真实退款。').fontSize(14).fontColor(accent)
       }
-    }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor(Color.White).borderRadius(16)
+    }.width('100%').alignItems(HorizontalAlign.Start).padding(16).backgroundColor(surface).borderRadius(16).border({ width: 1, color: line })
   }
 }

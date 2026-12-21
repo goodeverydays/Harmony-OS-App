@@ -1,6 +1,6 @@
 import { positive } from './Shop'
 import { Order, Parcel, Receipt, Summary, price, displayTime, statusName } from './Models'
-import { Action, ParcelCard, Screen, ink, muted, accent } from './Screen'
+import { Action, ParcelCard, Screen, ink, muted, accent, teal, surface, line, fieldSurface, fieldBorder, tinted } from './Screen'
 
 @Component
 export struct Orders {
@@ -54,12 +54,15 @@ export struct Orders {
   @Builder
   queuePanel() {
     Row({ space: 8 }) {
-      TextInput({ text: this.ui.receiptId, placeholder: '输入排队凭证编号' }).type(InputType.Number)
+      TextInput({ text: this.ui.receiptId, placeholder: '输入排队凭证编号' })
+        .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+        .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+        .type(InputType.Number)
         .onChange((v: string) => { this.ui.receiptId = v; this.receipt = new Receipt() }).layoutWeight(1)
       Action({ label: '查询凭证', execute: () => {
         this.ui.run(async () => { this.receipt = await this.ui.api.receipt(positive(this.ui.receiptId)) })
       } })
-    }.width('100%')
+    }.width('100%').padding(10).backgroundColor(surface).borderRadius(14).border({ width: 1, color: line })
     if (this.receipt.request_id) {
       Text('凭证 #' + this.receipt.request_id + '  ·  ' + statusName(this.receipt.state)).fontColor(ink)
       if (this.receipt.order_id) {
@@ -76,8 +79,8 @@ export struct Orders {
 
   @Builder
   buyerDetail() {
-    Text('主订单 #' + this.order.id + '   ·   ' + statusName(this.order.status)).fontColor(ink).fontSize(20)
-    Text('整单金额  ' + price(this.order.total_cents)).fontWeight(FontWeight.Bold).fontColor(accent)
+    Text('主订单 #' + this.order.id + '   ·   ' + statusName(this.order.status)).fontColor(ink).fontSize(22).fontWeight(FontWeight.Bold)
+    Text('整单金额  ' + price(this.order.total_cents)).fontSize(20).fontWeight(FontWeight.Bold).fontColor(accent)
     Text(this.order.address.recipient + '  ' + this.order.address.phone + '  ' + this.order.address.detail).fontColor(muted)
     if (this.order.status === 'pending') {
       Text('付款期限  ' + displayTime(this.order.expires_at)).fontSize(13).fontColor(muted)
@@ -100,7 +103,7 @@ export struct Orders {
   }
 
   build() {
-    Column({ space: 12 }) {
+    Column({ space: 14 }) {
       if (this.order.id || this.parcel.id) {
         Row({ space: 10 }) {
           Action({ label: '‹ 订单列表', quiet: true, execute: () => this.load() })
@@ -111,7 +114,10 @@ export struct Orders {
         } else {
           ParcelCard({ item: this.parcel })
           if (this.parcel.status === 'paid') {
-            TextInput({ text: this.tracking, placeholder: '物流单号' }).maxLength(100)
+            TextInput({ text: this.tracking, placeholder: '物流单号' })
+              .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+              .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+              .maxLength(100)
               .onChange((v: string) => { this.tracking = v; this.confirming = '' })
             Action({ label: this.confirming === 'ship' ? '确认发货' : '发货',
               execute: () => this.mutate('ship', () => this.ui.api.ship(this.parcel.id, this.tracking)) })
@@ -121,22 +127,25 @@ export struct Orders {
       } else {
         if (this.ui.role === 'buyer') { this.queuePanel() }
         Row({ space: 8 }) {
-          TextInput({ text: this.filter, placeholder: '按状态筛选已加载订单' }).layoutWeight(1)
+          TextInput({ text: this.filter, placeholder: '按状态筛选已加载订单' })
+            .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+            .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+            .layoutWeight(1)
             .onChange((v: string) => { this.filter = v.trim() })
           Action({ label: '刷新', quiet: true, execute: () => this.load() })
         }
-        if (!this.rows.length && !this.ui.busy) { Text('暂无订单').fontColor(muted) }
+        if (!this.rows.length && !this.ui.busy) { Text('暂无订单').fontColor(muted).width('100%').padding(16).backgroundColor(tinted).borderRadius(12) }
         ForEach(this.rows, (row: Summary) => {
           if (statusName(row.status).includes(this.filter)) {
             Column({ space: 8 }) {
               Row() {
                 Text('#' + row.id + '   ' + statusName(row.status)).fontColor(ink).fontWeight(FontWeight.Bold)
                 Blank()
-                Text(price(row.total_cents) + '   ›').fontColor(accent)
+                Text(price(row.total_cents) + '   ›').fontColor(accent).fontWeight(FontWeight.Bold)
               }.width('100%')
               Text(displayTime(row.created_at)).fontSize(13).fontColor(muted)
             }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(16)
-            .backgroundColor(Color.White).onClick(() => this.open(row.id))
+            .backgroundColor(surface).border({ width: 1, color: line }).onClick(() => this.open(row.id))
           }
         })
         if (this.more) { Action({ label: '加载更多', execute: () => this.load(true) }) }

@@ -1,6 +1,6 @@
 import { BACKEND_SEMANTIC_ENABLED } from './BackendConfig'
 import { GuideQuery, Product, ProductNotes, Review, price, displayTime } from './Models'
-import { Screen, Action, ink, muted, teal, accent } from './Screen'
+import { Screen, Action, ink, muted, teal, accent, surface, line, fieldSurface, fieldBorder, tinted } from './Screen'
 
 @Component
 export struct Catalog {
@@ -89,13 +89,14 @@ export struct Catalog {
   @Builder
   listing(item: Product) {
     Row({ space: 12 }) {
-      Column({ space: 6 }) {
-        Text(item.name).fontColor(ink).fontSize(17).fontWeight(FontWeight.Medium)
+      Column().width(3).height(36).borderRadius(2).backgroundColor(tinted)
+      Column({ space: 5 }) {
+        Text(item.name).fontColor(ink).fontSize(17).fontWeight(FontWeight.Bold)
         Text(item.category + '   /   店铺 ' + item.seller_id + '   /   库存 ' + item.stock)
-          .fontColor(muted).fontSize(12)
+          .fontColor(muted).fontSize(13)
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Text(price(item.price_cents) + '  ›').fontColor(accent).fontWeight(FontWeight.Bold)
-    }.width('100%').padding(16).backgroundColor(Color.White).borderRadius(16)
+      Text(price(item.price_cents) + '  ›').fontColor(accent).fontSize(17).fontWeight(FontWeight.Bold)
+    }.width('100%').padding(14).backgroundColor(surface).border({ width: 1, color: line }).borderRadius(16)
     .onClick(() => this.open(item.id))
   }
 
@@ -115,10 +116,12 @@ export struct Catalog {
       Text('已收货子单 #' + this.notes.eligible_id + '  ·  每件商品可评一次').fontSize(13).fontColor(muted)
       Row({ space: 10 }) {
         ForEach([1,2,3,4,5], (n: number) => {
-          Text(n <= this.score ? '★' : '☆').fontSize(30).fontColor(accent).onClick(() => { this.score = n })
-        })
-      }
+            Text(n <= this.score ? '★' : '☆').fontSize(30).fontColor(accent).onClick(() => { this.score = n })
+          })
+        }
       TextArea({ placeholder: '分享使用感受，请勿填写联系方式', text: this.comment })
+        .constraintSize({ minHeight: 76 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+        .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
         .maxLength(500).onChange((v: string) => { this.comment = v })
       Action({ label: '发布 ' + this.score + ' 星评价', execute: () => {
         this.ui.run(async () => {
@@ -133,76 +136,103 @@ export struct Catalog {
       Column({ space: 6 }) {
         Text(note.rating + ' 星    ' + displayTime(note.created_at)).fontSize(13).fontColor(teal)
         Text(note.comment).fontSize(15).fontColor(ink)
-      }.width('100%').alignItems(HorizontalAlign.Start).padding(14).backgroundColor(Color.White).borderRadius(14)
+      }.width('100%').alignItems(HorizontalAlign.Start).padding(14).backgroundColor(surface).border({ width: 1, color: line }).borderRadius(14)
     })
   }
 
   build() {
-    Column({ space: 12 }) {
+    Column({ space: 14 }) {
       if (this.product.id === 0) {
         Action({ label: this.guideOn ? '返回商品列表' : '帮我挑商品', quiet: this.guideOn, execute: () => {
           if (this.guideOn) { this.guideOn = false; this.load('全部') } else { this.guideOn = true }
         } })
         if (this.guideOn) {
-          Text('智能导购 · 仅推荐有货商品').fontSize(19).fontColor(ink)
-          TextInput({ placeholder: '例如：200元以内的无线鼠标，优先便宜', text: this.guideText })
-            .maxLength(160).onChange((v: string) => { this.guideText = v })
-          TextInput({ placeholder: '品类（可选）', text: this.guideCategory })
-            .maxLength(40).onChange((v: string) => { this.guideCategory = v })
-          TextInput({ placeholder: '最高预算（元，可选）', text: this.guideBudget })
-            .type(InputType.NUMBER_DECIMAL).maxLength(10).onChange((v: string) => { this.guideBudget = v })
-          Row({ space: 8 }) {
-            Checkbox().select(this.guideCheapest).onChange((v: boolean) => { this.guideCheapest = v })
-            Text('低价优先').fontColor(ink)
-            Action({ label: '筛选商品', execute: () => this.filterGuide() })
-          }
-          if (BACKEND_SEMANTIC_ENABLED) {
+          Column({ space: 12 }) {
+            Text('智能导购 · 仅推荐有货商品').fontSize(20).fontColor(ink).fontWeight(FontWeight.Bold)
+            TextInput({ placeholder: '例如：200元以内的无线鼠标，优先便宜', text: this.guideText })
+              .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+              .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+              .maxLength(160).onChange((v: string) => { this.guideText = v })
+            TextInput({ placeholder: '品类（可选）', text: this.guideCategory })
+              .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+              .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+              .maxLength(40).onChange((v: string) => { this.guideCategory = v })
+            TextInput({ placeholder: '最高预算（元，可选）', text: this.guideBudget })
+              .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+              .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+              .type(InputType.NUMBER_DECIMAL).maxLength(10).onChange((v: string) => { this.guideBudget = v })
             Row({ space: 8 }) {
-              Checkbox().select(this.guideSemantic).onChange((v: boolean) => { this.guideSemantic = v })
-              Text('语义匹配（请勿输入个人资料）').fontColor(muted)
+              Checkbox().selectedColor(teal).select(this.guideCheapest).onChange((v: boolean) => { this.guideCheapest = v })
+              Text('低价优先').fontColor(ink).layoutWeight(1)
+              Action({ label: '筛选商品', execute: () => this.filterGuide() })
+            }.width('100%')
+            if (BACKEND_SEMANTIC_ENABLED) {
+              Row({ space: 8 }) {
+                Checkbox().selectedColor(teal).select(this.guideSemantic).onChange((v: boolean) => { this.guideSemantic = v })
+                Text('语义匹配（请勿输入个人资料）').fontColor(muted).layoutWeight(1)
+              }.width('100%')
             }
-          }
+          }.width('100%').alignItems(HorizontalAlign.Start).padding(14)
+            .backgroundColor(surface).borderRadius(16).border({ width: 1, color: line })
           if (this.guideRan) {
-            if (!this.guideRows.length) { Text('没找到符合条件的在售商品，试试放宽预算或关键词。').fontColor(muted) }
-            if (this.guideReason) { Text(this.guideReason).fontSize(13).fontColor(teal) }
+            if (!this.guideRows.length) {
+              Text('没找到符合条件的在售商品，试试放宽预算或关键词。').fontColor(muted).padding(14)
+                .width('100%').backgroundColor(tinted).borderRadius(12)
+            }
+            if (this.guideReason) {
+              Text(this.guideReason).fontSize(13).fontColor(teal).padding(10).width('100%')
+                .backgroundColor(tinted).borderRadius(10)
+            }
             ForEach(this.guideRows, (item: Product) => { this.listing(item) })
           }
         } else {
-        TextInput({ placeholder: '搜索商品名称或描述', text: this.query })
-          .onChange((v: string) => { this.query = v })
-        Row({ space: 8 }) {
-          TextInput({ placeholder: '分类名称，可留空', text: this.category })
-            .layoutWeight(1).onChange((v: string) => { this.category = v })
-          Action({ label: '搜索', execute: () => this.load('全部') })
-        }
-        Row({ space: 8 }) {
-          ForEach(['全部','最近浏览','我的收藏'], (label: string) => {
-            Action({ label: label, quiet: this.source !== label, execute: () => {
-              if (label === '全部') { this.query = ''; this.category = '' }
-              this.load(label)
-            } })
-          })
-        }
-        if (!this.list.length && !this.ui.busy) { Text('暂无可显示的商品').fontColor(muted).padding(18) }
-        ForEach(this.list, (item: Product) => { this.listing(item) })
-        if (this.more) { Action({ label: '更多商品', execute: () => this.load(this.source, true) }) }
+          Column({ space: 10 }) {
+            TextInput({ placeholder: '搜索商品名称或描述', text: this.query })
+              .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+              .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+              .onChange((v: string) => { this.query = v })
+            Row({ space: 8 }) {
+              TextInput({ placeholder: '分类名称，可留空', text: this.category })
+                .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+                .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+                .layoutWeight(1).onChange((v: string) => { this.category = v })
+              Action({ label: '搜索', execute: () => this.load('全部') })
+            }
+            Row({ space: 8 }) {
+              ForEach(['全部','最近浏览','我的收藏'], (label: string) => {
+                Action({ label: label, quiet: this.source !== label, execute: () => {
+                  if (label === '全部') { this.query = ''; this.category = '' }
+                  this.load(label)
+                } }).layoutWeight(1)
+              })
+            }.width('100%')
+          }.width('100%').alignItems(HorizontalAlign.Start).padding(14)
+            .backgroundColor(surface).borderRadius(16).border({ width: 1, color: line })
+          if (!this.list.length && !this.ui.busy) {
+            Text('暂无可显示的商品').fontColor(muted).padding(16).width('100%').backgroundColor(tinted).borderRadius(12)
+          }
+          ForEach(this.list, (item: Product) => { this.listing(item) })
+          if (this.more) { Action({ label: '更多商品', execute: () => this.load(this.source, true) }) }
         }
       } else {
         Action({ label: '‹ 返回列表', quiet: true, execute: () => { if (this.guideOn) { this.product = new Product() } else { this.load(this.source) } } })
-        Text(this.product.name).fontSize(25).fontWeight(FontWeight.Bold).fontColor(ink)
-        Text(price(this.product.price_cents)).fontSize(25).fontColor(accent)
-        Text('商品 #' + this.product.id + '    店铺 ' + this.product.seller_id + '    剩余 ' + this.product.stock)
-          .fontColor(muted).fontSize(13)
-        Text(this.product.description).fontColor(ink)
-        Row({ space: 10 }) {
-          Action({ label: this.notes.favorite ? '取消收藏' : '收藏', quiet: true, execute: () => this.favorite() })
-          Action({ label: '加入购物车', execute: () => {
-            this.ui.run(async () => {
-              await this.ui.api.add(this.product.id)
-              this.ui.notice = '已加入购物车'
-            })
-          } }).enabled(this.product.stock > 0)
-        }
+        Column({ space: 11 }) {
+          Text(this.product.name).fontSize(28).fontWeight(FontWeight.Bold).fontColor(ink)
+          Text(price(this.product.price_cents)).fontSize(25).fontColor(accent).fontWeight(FontWeight.Bold)
+          Text('商品 #' + this.product.id + '    店铺 ' + this.product.seller_id + '    剩余 ' + this.product.stock)
+            .fontColor(muted).fontSize(13)
+          Text(this.product.description).fontColor(ink)
+          Row({ space: 10 }) {
+            Action({ label: this.notes.favorite ? '取消收藏' : '收藏', quiet: true, execute: () => this.favorite() })
+            Action({ label: '加入购物车', execute: () => {
+              this.ui.run(async () => {
+                await this.ui.api.add(this.product.id)
+                this.ui.notice = '已加入购物车'
+              })
+            } }).enabled(this.product.stock > 0)
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(18)
+          .backgroundColor(surface).borderRadius(18).border({ width: 1, color: line })
         if (this.related.length) {
           Text('同类商品 · 按价差排序').fontSize(17).fontColor(ink).fontWeight(FontWeight.Bold)
           ForEach(this.related, (item: Product) => { this.listing(item) })

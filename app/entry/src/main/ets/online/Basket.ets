@@ -2,7 +2,7 @@ import { util } from '@kit.ArkTS'
 import { Address, Cart, CartLine, Purchase, price } from './Models'
 import { preview } from './Shop'
 import { ApiError } from './Client'
-import { Screen, Action, ink, muted, accent } from './Screen'
+import { Screen, Action, ink, muted, accent, teal, surface, line, fieldSurface, fieldBorder, tinted } from './Screen'
 
 @Component
 export struct AddressBook {
@@ -39,20 +39,32 @@ export struct AddressBook {
   }
 
   build() {
-    Column({ space: 12 }) {
-      Text(this.editingAddressId ? '编辑收货地址' : '新增收货地址').fontColor(ink).fontSize(19).fontWeight(FontWeight.Bold)
-      TextInput({ text: this.name, placeholder: '收件人' }).maxLength(40).onChange((v: string) => { this.name = v })
-      TextInput({ text: this.phone, placeholder: '11 位手机号' }).type(InputType.Number).maxLength(11)
-        .onChange((v: string) => { this.phone = v })
-      TextArea({ text: this.detail, placeholder: '省市区、街道与门牌号' }).maxLength(200)
-        .onChange((v: string) => { this.detail = v })
-      Row({ space: 8 }) {
-        Checkbox().select(this.primary).onChange((v: boolean) => { this.primary = v })
-        Text('默认地址').fontColor(ink)
-        Blank()
-        Action({ label: '保存', execute: () => this.save() })
-        if (this.editingAddressId) { Action({ label: '取消', quiet: true, execute: () => this.edit(new Address()) }) }
-      }.width('100%')
+    Column({ space: 14 }) {
+      Column({ space: 11 }) {
+        Text(this.editingAddressId ? '编辑收货地址' : '新增收货地址').fontColor(ink).fontSize(19).fontWeight(FontWeight.Bold)
+        TextInput({ text: this.name, placeholder: '收件人' })
+          .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+          .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+          .maxLength(40).onChange((v: string) => { this.name = v })
+        TextInput({ text: this.phone, placeholder: '11 位手机号' })
+          .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+          .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+          .type(InputType.Number).maxLength(11)
+          .onChange((v: string) => { this.phone = v })
+        TextArea({ text: this.detail, placeholder: '省市区、街道与门牌号' })
+          .constraintSize({ minHeight: 76 }).fontSize(15).fontColor(ink).placeholderColor(muted)
+          .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
+          .maxLength(200)
+          .onChange((v: string) => { this.detail = v })
+        Row({ space: 8 }) {
+          Checkbox().selectedColor(teal).select(this.primary).onChange((v: boolean) => { this.primary = v })
+          Text('默认地址').fontColor(ink)
+          Blank()
+          Action({ label: '保存', execute: () => this.save() })
+          if (this.editingAddressId) { Action({ label: '取消', quiet: true, execute: () => this.edit(new Address()) }) }
+        }.width('100%')
+      }.width('100%').alignItems(HorizontalAlign.Start).padding(14)
+        .backgroundColor(surface).borderRadius(16).border({ width: 1, color: line })
       ForEach(this.rows, (a: Address) => {
         Column({ space: 8 }) {
           Text((a.is_default ? '默认  ·  ' : '') + a.recipient + '   ' + a.phone).fontColor(ink)
@@ -68,7 +80,7 @@ export struct AddressBook {
               })
             } })
           }
-        }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor(Color.White).padding(16).borderRadius(16)
+        }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor(surface).border({ width: 1, color: line }).padding(16).borderRadius(16)
       })
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
@@ -145,11 +157,11 @@ export struct Basket {
   line(item: CartLine) {
     Column({ space: 8 }) {
       Row({ space: 8 }) {
-        Checkbox().select(item.selected).onChange((checked: boolean) => {
+        Checkbox().selectedColor(teal).select(item.selected).onChange((checked: boolean) => {
           if (checked !== item.selected) { this.change(() => this.ui.api.update(item.product_id, 0, checked)) }
         })
-        Text(item.name).fontColor(ink).layoutWeight(1)
-        Text(price(item.price_cents * item.quantity)).fontColor(accent)
+        Text(item.name).fontColor(ink).fontSize(16).fontWeight(FontWeight.Medium).layoutWeight(1)
+        Text(price(item.price_cents * item.quantity)).fontColor(accent).fontWeight(FontWeight.Bold)
       }.width('100%')
       Text('店铺 ' + item.seller_id + '    ' + (item.available ? '单价 ' + price(item.price_cents) : '库存不足或商品不可用'))
         .fontSize(13).fontColor(muted)
@@ -162,18 +174,19 @@ export struct Basket {
         Blank()
         Action({ label: '移除', quiet: true, execute: () => this.change(() => this.ui.api.remove(item.product_id)) })
       }.width('100%')
-    }.width('100%').padding(14).borderRadius(14).backgroundColor(Color.White)
+    }.width('100%').padding(14).borderRadius(14).backgroundColor(surface).border({ width: 1, color: line })
   }
 
   build() {
-    Column({ space: 12 }) {
+    Column({ space: 14 }) {
       if (!this.confirm) {
         Row({ space: 6 }) {
           Action({ label: '全选', quiet: true, execute: () => this.batch('select_all') })
           Action({ label: '全不选', quiet: true, execute: () => this.batch('clear_selection') })
           Action({ label: '刷新', quiet: true, execute: () => this.reload() })
         }
-        if (!this.cart.items.length) { Text('购物车为空，或需要刷新').fontColor(muted) }
+        if (!this.cart.items.length) { Text('购物车为空，或需要刷新').fontColor(muted).width('100%').padding(16)
+          .backgroundColor(tinted).borderRadius(12) }
         ForEach(this.cart.items, (item: CartLine) => { this.line(item) })
         if (this.cart.selected_count > 0) {
           Action({ label: this.deleting ? '确认删除所选商品' : '删除所选', danger: this.deleting, quiet: !this.deleting, execute: () => {
@@ -191,12 +204,14 @@ export struct Basket {
       ForEach(this.addresses, (a: Address) => {
         if (!this.confirm || this.addressId === a.id) {
           Text((this.addressId === a.id ? '●  ' : '○  ') + a.recipient + '  ' + a.phone + '  ' + a.detail)
-            .fontColor(ink).width('100%').padding(12).backgroundColor(this.addressId === a.id ? '#DDEEEA' : Color.White)
-            .borderRadius(12).onClick(() => { if (!this.confirm) { this.addressId = a.id } })
+            .fontColor(ink).width('100%').padding(12).backgroundColor(this.addressId === a.id ? tinted : surface)
+            .borderRadius(12).border({ width: 1, color: this.addressId === a.id ? teal : line })
+            .onClick(() => { if (!this.confirm) { this.addressId = a.id } })
         }
       })
       Text('已选 ' + this.cart.selected_count + ' 件    合计 ' + price(this.cart.total_cents))
-        .fontSize(19).fontWeight(FontWeight.Bold).fontColor(ink)
+        .fontSize(20).fontWeight(FontWeight.Bold).fontColor(teal).width('100%').padding(15)
+        .backgroundColor(tinted).borderRadius(13)
       if (!this.confirm) {
         Row({ space: 10 }) {
           Action({ label: '普通结算', execute: () => this.prepare('普通') })
