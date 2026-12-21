@@ -33,6 +33,8 @@ HarmonyOS NEXT，ArkTS / ArkUI，SDK 6.0.0（API 20）。应用只注册 `pages/
 
 ## 主机回归
 
+导购状态可用 `node --test app/tests/guide-state.test.mjs` 离线验证，不访问商城、模型或测试数据库。
+
 仅验证管理员入口及表单处理可运行 `node --test app/tests/admin-enrollment.test.mjs`。该测试模拟 HTTP，不连接商城或邮箱，不创建真实账号。
 
 在仓库根目录启动隔离 Compose 后，使用 Node.js 24、Python 3、OpenSSL 和 Docker Compose v2 运行以下命令。避免并发运行其他会停启容器的验收脚本。

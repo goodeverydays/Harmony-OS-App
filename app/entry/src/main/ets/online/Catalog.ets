@@ -1,6 +1,9 @@
 import { BACKEND_SEMANTIC_ENABLED } from './BackendConfig'
-import { GuideQuery, Product, ProductNotes, Review, price, displayTime } from './Models'
-import { Screen, Action, ink, muted, teal, accent, surface, line, fieldSurface, fieldBorder, tinted } from './Screen'
+import type { GuideQuery } from './Models'
+import { Product, ProductNotes, Review, price, displayTime } from './Models'
+import { ApiError } from './Client'
+import { GuidePresentation, presentGuide, unavailableGuide } from './Guide'
+import { Screen, Action, ink, muted, teal, accent, surface, line, fieldSurface, fieldBorder, tinted, hero, heroText, noticeSurface } from './Screen'
 
 // 买家目录、详情和导购共享同一工作区；切入口不等同于发出导购请求。
 @Component
@@ -24,27 +27,38 @@ export struct Catalog {
   @State guideCategory: string = ''
   @State guideBudget: string = ''
   @State guideCheapest: boolean = false
-  @State guideSemantic: boolean = false
-  @State guideRan: boolean = false
+  @State guidePending: boolean = false
   @State guideRows: Product[] = []
-  @State guideReason: string = ''
+  @State guideOutcome: GuidePresentation = new GuidePresentation()
 
-  // 新筛选先清上次输出；开关与用户选择都满足时才请求语义匹配。
-  // 列表与标签取自响应，客户端不自行给商品排序或把请求意图当成结果。
-  filterGuide(): void {
+  private resetGuideOutcome(): void {
+    this.guideRows = []
+    this.guideOutcome = new GuidePresentation()
+  }
+
+  // 两个按钮分别发 semantic:true/false；只按响应的真实来源呈现，不因按钮文案换标签。
+  filterGuide(ai: boolean): void {
+    if (!this.guideOn || this.ui.role !== 'buyer' || this.ui.tab !== '逛逛' ||
+      !this.ui.api.who.id || (ai && !BACKEND_SEMANTIC_ENABLED)) { return }
     this.ui.run(async () => {
-      this.guideRan = false
-      this.guideRows = []
-      this.guideReason = ''
-      const body: GuideQuery = { query: this.guideText, category: this.guideCategory,
-        budget: this.guideBudget, cheapest: this.guideCheapest, semantic: BACKEND_SEMANTIC_ENABLED && this.guideSemantic }
-      const result = await this.ui.api.guide(body)
-      this.guideRows = result.products
-      const f = result.filters
-      this.guideReason = (result.mode === 'semantic' ? '语义匹配 · 有货' : '规则筛选 · 有货') + (f.max_cents > 0 ? ' · 预算 ≤ ' + price(f.max_cents) : '') +
-        (f.keyword ? ' · 关键词：' + f.keyword : '') + (f.category ? ' · 品类：' + f.category : '') +
-        (f.cheapest ? ' · 低价优先' : '')
-      this.guideRan = true
+      this.resetGuideOutcome()
+      this.guidePending = true
+      try {
+        const body: GuideQuery = { query: this.guideText, category: this.guideCategory,
+          budget: this.guideBudget, cheapest: this.guideCheapest, semantic: ai }
+        const result = await this.ui.api.guide(body)
+        this.guideOutcome = presentGuide(ai, result)
+        if (this.guideOutcome.showRows) { this.guideRows = result.products }
+      } catch (e) {
+        const status = e instanceof ApiError ? e.status : 0
+        if (status === 400 || status === 401 || status === 403) {
+          // 沿用 Screen.run 的业务提示和会话退出，不把鉴权错误说成 AI 没找到。
+          throw (e instanceof Error ? e : new Error('guide request failed'))
+        }
+        this.guideOutcome = unavailableGuide(ai, 0, status === 429)
+      } finally {
+        this.guidePending = false
+      }
     })
   }
 
@@ -146,10 +160,28 @@ export struct Catalog {
     })
   }
 
+  @Builder
+  guideFeedback() {
+    Column({ space: 6 }) {
+      Text(this.guideOutcome.title).fontSize(15).fontWeight(FontWeight.Bold)
+        .fontColor(this.guideOutcome.tone === 'ai' ? Color.White : ink)
+      if (this.guideOutcome.description) {
+        Text(this.guideOutcome.description).fontSize(14).fontColor(muted)
+      }
+      if (this.guideOutcome.filters) {
+        Text(this.guideOutcome.filters).fontSize(13)
+          .fontColor(this.guideOutcome.tone === 'ai' ? heroText : muted)
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start).padding(14).borderRadius(12)
+      .backgroundColor(this.guideOutcome.tone === 'ai' ? hero :
+        (this.guideOutcome.tone === 'notice' ? noticeSurface : tinted))
+  }
+
   build() {
     Column({ space: 14 }) {
       if (this.product.id === 0) {
         Action({ label: this.guideOn ? '返回商品列表' : '帮我挑商品', quiet: this.guideOn, execute: () => {
+          this.resetGuideOutcome()
           if (this.guideOn) { this.guideOn = false; this.load('全部') } else { this.guideOn = true }
         } })
         if (this.guideOn) {
@@ -158,39 +190,35 @@ export struct Catalog {
             TextInput({ placeholder: '例如：200元以内的无线鼠标，优先便宜', text: this.guideText })
               .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
               .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
-              .maxLength(160).onChange((v: string) => { this.guideText = v })
+              .maxLength(160).onChange((v: string) => { this.guideText = v; this.resetGuideOutcome() })
             TextInput({ placeholder: '品类（可选）', text: this.guideCategory })
               .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
               .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
-              .maxLength(40).onChange((v: string) => { this.guideCategory = v })
+              .maxLength(40).onChange((v: string) => { this.guideCategory = v; this.resetGuideOutcome() })
             TextInput({ placeholder: '最高预算（元，可选）', text: this.guideBudget })
               .constraintSize({ minHeight: 46 }).fontSize(15).fontColor(ink).placeholderColor(muted)
               .backgroundColor(fieldSurface).borderRadius(10).border({ width: 1, color: fieldBorder })
-              .type(InputType.NUMBER_DECIMAL).maxLength(10).onChange((v: string) => { this.guideBudget = v })
+              .type(InputType.NUMBER_DECIMAL).maxLength(10).onChange((v: string) => { this.guideBudget = v; this.resetGuideOutcome() })
             Row({ space: 8 }) {
-              Checkbox().selectedColor(teal).select(this.guideCheapest).onChange((v: boolean) => { this.guideCheapest = v })
+              Checkbox().selectedColor(teal).select(this.guideCheapest).onChange((v: boolean) => {
+                this.guideCheapest = v
+                this.resetGuideOutcome()
+              })
               Text('低价优先').fontColor(ink).layoutWeight(1)
-              Action({ label: '筛选商品', execute: () => this.filterGuide() })
             }.width('100%')
-            if (BACKEND_SEMANTIC_ENABLED) {
-              Row({ space: 8 }) {
-                Checkbox().selectedColor(teal).select(this.guideSemantic).onChange((v: boolean) => { this.guideSemantic = v })
-                Text('语义匹配（请勿输入个人资料）').fontColor(muted).layoutWeight(1)
-              }.width('100%')
+            Text('请勿输入姓名、联系方式等个人资料。').fontSize(13).fontColor(muted)
+            Action({ label: 'AI 推荐', execute: () => this.filterGuide(true) })
+              .width('100%').enabled(BACKEND_SEMANTIC_ENABLED && !this.ui.busy && !this.guidePending)
+            Action({ label: '按条件筛选（非AI）', quiet: true, execute: () => this.filterGuide(false) })
+              .width('100%').enabled(!this.ui.busy && !this.guidePending)
+            if (!BACKEND_SEMANTIC_ENABLED) {
+              Text('当前未启用 AI 推荐。').fontSize(13).fontColor(muted)
             }
+            if (this.guidePending) { Text('导购请求处理中，请稍候。').fontSize(13).fontColor(muted) }
           }.width('100%').alignItems(HorizontalAlign.Start).padding(14)
             .backgroundColor(surface).borderRadius(16).border({ width: 1, color: line })
-          if (this.guideRan) {
-            if (!this.guideRows.length) {
-              Text('没找到符合条件的在售商品，试试放宽预算或关键词。').fontColor(muted).padding(14)
-                .width('100%').backgroundColor(tinted).borderRadius(12)
-            }
-            if (this.guideReason) {
-              Text(this.guideReason).fontSize(13).fontColor(teal).padding(10).width('100%')
-                .backgroundColor(tinted).borderRadius(10)
-            }
-            ForEach(this.guideRows, (item: Product) => { this.listing(item) })
-          }
+          if (this.guideOutcome.title) { this.guideFeedback() }
+          ForEach(this.guideRows, (item: Product) => { this.listing(item) })
         } else {
           Column({ space: 10 }) {
             TextInput({ placeholder: '搜索商品名称或描述', text: this.query })

@@ -106,11 +106,14 @@ export class GuideFilters {
   max_cents: number = 0
   cheapest: boolean = false
 }
-// 这里是当前后端的导购合同：产品、已应用的筛选条件和 mode；没有新版选品状态字段。
+// products、filters 与 mode 为旧版也提供的字段；新版另给选品状态和来源。
 export class GuideResult {
   products: Product[] = []
   filters: GuideFilters = new GuideFilters()
   mode: string = 'rules'
+  guide_state?: string
+  ranking_source?: string
+  retry_after_seconds: number = 0
 }
 
 export class Audit {
